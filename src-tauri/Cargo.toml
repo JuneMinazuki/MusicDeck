@@ -1,8 +1,8 @@
 [package]
-name = "musicdeck"
+name = "MusicDeck"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "A desktop audio player that centralises all your audio into one tab, complete with crossfading and queue management."
+authors = ["juneminazuki"]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
