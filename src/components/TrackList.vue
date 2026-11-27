@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { open } from "@tauri-apps/plugin-dialog";
 import type { Track } from "../types";
 
 defineProps<{
@@ -10,22 +11,28 @@ defineProps<{
 
 const emit = defineEmits<{
   addFiles: [files: FileList | File[]];
+  addPaths: [paths: string[]];
   select: [id: string];
   remove: [id: string];
 }>();
 
-const fileInputRef = ref<HTMLInputElement | null>(null);
 const isDragging = ref(false);
 
-function openFilePicker() {
-  fileInputRef.value?.click();
-}
-
-function onFileChange(event: Event) {
-  const input = event.target as HTMLInputElement;
-  if (input.files && input.files.length > 0) {
-    emit("addFiles", input.files);
-    input.value = "";
+async function openFilePicker() {
+  const selected = await open({
+    multiple: true,
+    filters: [
+      {
+        name: "Audio",
+        extensions: ["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "webm", "wma"],
+      },
+    ],
+  });
+  if (selected) {
+    const paths = Array.isArray(selected) ? selected : [selected];
+    if (paths.length > 0) {
+      emit("addPaths", paths);
+    }
   }
 }
 
@@ -81,15 +88,6 @@ function formatDuration(seconds: number): string {
         </svg>
         Add Audio
       </button>
-
-      <input
-        ref="fileInputRef"
-        type="file"
-        accept="audio/*"
-        multiple
-        class="hidden"
-        @change="onFileChange"
-      />
     </header>
 
     <!-- Track List or Empty State -->

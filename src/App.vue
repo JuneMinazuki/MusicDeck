@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+  import { convertFileSrc } from "@tauri-apps/api/core";
   import MediaPlayer from "./components/MediaPlayer.vue";
   import TrackList from "./components/TrackList.vue";
   import type { Track } from "./types";
@@ -61,6 +62,29 @@
         id: crypto.randomUUID(),
         name: stripExtension(file.name),
         url: URL.createObjectURL(file),
+        duration: 0,
+      };
+      loadTrackDuration(track);
+      return track;
+    });
+
+    tracks.value.push(...newTracks);
+
+    if (!currentTrackId.value) {
+      currentTrackId.value = newTracks[0].id;
+    }
+  }
+
+  function addPaths(paths: string[]) {
+    const validPaths = paths.filter((p) => AUDIO_EXTENSIONS.test(p));
+    if (validPaths.length === 0) return;
+
+    const newTracks: Track[] = validPaths.map((filePath) => {
+      const filename = filePath.split(/[/\\]/).pop() ?? filePath;
+      const track: Track = {
+        id: crypto.randomUUID(),
+        name: stripExtension(filename),
+        url: convertFileSrc(filePath),
         duration: 0,
       };
       loadTrackDuration(track);
@@ -209,6 +233,7 @@
       :current-track-id="currentTrackId"
       :is-playing="isPlaying"
       @add-files="addFiles"
+      @add-paths="addPaths"
       @select="selectTrack"
       @remove="removeTrack"
     />
