@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Track } from "../types";
+import { formatTime } from "../utils/audio";
 
 defineProps<{
   track: Track | null;
@@ -18,13 +19,6 @@ const emit = defineEmits<{
   seek: [time: number];
   "update:volume": [volume: number];
 }>();
-
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
 
 function onSeekInput(event: Event) {
   const target = event.target as HTMLInputElement;

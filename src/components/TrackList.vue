@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Track } from "../types";
+import { AUDIO_EXTENSIONS, formatTime, isAudioPath } from "../utils/audio";
 
 defineProps<{
   tracks: Track[];
@@ -11,31 +12,13 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{
-  addFiles: [files: FileList | File[]];
   addPaths: [paths: string[]];
   select: [id: string];
   remove: [id: string];
 }>();
 
-const AUDIO_EXTENSIONS = new Set([
-  "mp3",
-  "wav",
-  "ogg",
-  "flac",
-  "m4a",
-  "aac",
-  "opus",
-  "webm",
-  "wma",
-]);
-
 const isDragging = ref(false);
 let unlistenDragDrop: (() => void) | null = null;
-
-function isAudioPath(filePath: string): boolean {
-  const ext = filePath.split(".").pop()?.toLowerCase() ?? "";
-  return AUDIO_EXTENSIONS.has(ext);
-}
 
 async function openFilePicker() {
   const selected = await open({
@@ -43,7 +26,7 @@ async function openFilePicker() {
     filters: [
       {
         name: "Audio",
-        extensions: Array.from(AUDIO_EXTENSIONS),
+        extensions: [...AUDIO_EXTENSIONS],
       },
     ],
   });
@@ -53,21 +36,6 @@ async function openFilePicker() {
       emit("addPaths", paths);
     }
   }
-}
-
-function onDrop(event: DragEvent) {
-  isDragging.value = false;
-  const files = event.dataTransfer?.files;
-  if (files && files.length > 0) {
-    emit("addFiles", files);
-  }
-}
-
-function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "--:--";
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
 onMounted(async () => {
@@ -93,12 +61,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section
-    class="flex-1 flex flex-col min-w-0 bg-zinc-950 relative"
-    @dragover.prevent="isDragging = true"
-    @dragleave.self.prevent="isDragging = false"
-    @drop.prevent="onDrop"
-  >
+  <section class="flex-1 flex flex-col min-w-0 bg-zinc-950 relative">
     <!-- Header -->
     <header
       class="flex items-center justify-between px-6 py-4 border-b border-zinc-800/80 shrink-0"
@@ -179,7 +142,7 @@ onUnmounted(() => {
 
           <div class="flex items-center gap-2 shrink-0">
             <span class="text-xs text-zinc-500 tabular-nums">
-              {{ formatDuration(track.duration) }}
+              {{ formatTime(track.duration, "--:--") }}
             </span>
             <button
               type="button"
