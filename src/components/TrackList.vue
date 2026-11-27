@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Track } from "../types";
 
 defineProps<{
@@ -16,7 +17,25 @@ const emit = defineEmits<{
   remove: [id: string];
 }>();
 
+const AUDIO_EXTENSIONS = new Set([
+  "mp3",
+  "wav",
+  "ogg",
+  "flac",
+  "m4a",
+  "aac",
+  "opus",
+  "webm",
+  "wma",
+]);
+
 const isDragging = ref(false);
+let unlistenDragDrop: (() => void) | null = null;
+
+function isAudioPath(filePath: string): boolean {
+  const ext = filePath.split(".").pop()?.toLowerCase() ?? "";
+  return AUDIO_EXTENSIONS.has(ext);
+}
 
 async function openFilePicker() {
   const selected = await open({
@@ -24,7 +43,7 @@ async function openFilePicker() {
     filters: [
       {
         name: "Audio",
-        extensions: ["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "webm", "wma"],
+        extensions: Array.from(AUDIO_EXTENSIONS),
       },
     ],
   });
@@ -50,6 +69,27 @@ function formatDuration(seconds: number): string {
   const secs = Math.floor(seconds % 60);
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
+
+onMounted(async () => {
+  const webview = getCurrentWebview();
+  unlistenDragDrop = await webview.onDragDropEvent((event) => {
+    if (event.payload.type === "over") {
+      isDragging.value = true;
+    } else if (event.payload.type === "leave") {
+      isDragging.value = false;
+    } else if (event.payload.type === "drop") {
+      isDragging.value = false;
+      const audioPaths = event.payload.paths.filter(isAudioPath);
+      if (audioPaths.length > 0) {
+        emit("addPaths", audioPaths);
+      }
+    }
+  });
+});
+
+onUnmounted(() => {
+  unlistenDragDrop?.();
+});
 </script>
 
 <template>
