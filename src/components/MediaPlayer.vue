@@ -4,6 +4,7 @@ import { formatTime } from "../utils/audio";
 
 defineProps<{
   track: Track | null;
+  nextTrack: Track | null;
   isPlaying: boolean;
   currentTime: number;
   duration: number;
@@ -35,35 +36,39 @@ function onVolumeInput(event: Event) {
   <aside
     class="w-80 shrink-0 border-r border-zinc-800 bg-zinc-900/50 p-6 flex flex-col justify-between select-none"
   >
-    <!-- Artwork & Track Info -->
-    <div class="flex flex-col items-center text-center mt-4">
-      <div
-        class="w-48 h-48 rounded-2xl bg-zinc-800/80 border border-zinc-700/50 flex items-center justify-center shadow-lg mb-6"
-      >
-        <svg
-          class="w-16 h-16 text-zinc-500"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
+    <!-- Current Track & Up Next -->
+    <div class="space-y-6 mt-2">
+      <div>
+        <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+          {{ track ? (isPlaying ? "Now Playing" : "Paused") : "Now Playing" }}
+        </span>
+        <h2
+          class="text-base font-medium text-zinc-100 truncate mt-1.5"
+          :title="track?.name ?? 'No track selected'"
         >
-          <path d="M9 18V5l12-2v13" />
-          <circle cx="6" cy="18" r="3" />
-          <circle cx="18" cy="16" r="3" />
-        </svg>
+          {{ track ? track.name : "No track selected" }}
+        </h2>
+        <p v-if="!track" class="text-xs text-zinc-500 mt-1">
+          Add audio on the right
+        </p>
       </div>
 
-      <h2
-        class="text-base font-medium text-zinc-100 truncate w-full px-2"
-        :title="track?.name ?? 'No track selected'"
-      >
-        {{ track ? track.name : "No track selected" }}
-      </h2>
-      <p class="text-xs text-zinc-500 mt-1">
-        {{ track ? (isPlaying ? "Playing" : "Paused") : "Add audio on the right" }}
-      </p>
+      <!-- Up Next -->
+      <div class="pt-4 border-t border-zinc-800/70">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+          Next Up
+        </span>
+        <p
+          v-if="nextTrack"
+          class="text-xs text-zinc-300 truncate mt-1.5"
+          :title="nextTrack.name"
+        >
+          {{ nextTrack.name }}
+        </p>
+        <p v-else class="text-xs text-zinc-600 mt-1.5">
+          No upcoming track
+        </p>
+      </div>
     </div>
 
     <!-- Controls -->

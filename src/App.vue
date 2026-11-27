@@ -4,7 +4,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import MediaPlayer from "./components/MediaPlayer.vue";
 import TrackList from "./components/TrackList.vue";
 import type { Track } from "./types";
-import { isAudioFile, isAudioPath, stripExtension } from "./utils/audio";
+import { isAudioPath, stripExtension } from "./utils/audio";
 
 interface DraftTrack {
   name: string;
@@ -31,6 +31,10 @@ const currentTrack = computed(() =>
 const hasPrev = computed(() => currentIndex.value > 0);
 const hasNext = computed(
   () => currentIndex.value >= 0 && currentIndex.value < tracks.value.length - 1
+);
+
+const nextTrack = computed(() =>
+  hasNext.value ? tracks.value[currentIndex.value + 1] : null
 );
 
 function loadTrackDuration(track: Track) {
@@ -68,16 +72,6 @@ function appendTracks(items: DraftTrack[]) {
   if (!currentTrackId.value) {
     currentTrackId.value = newTracks[0].id;
   }
-}
-
-function addFiles(fileList: FileList | File[]) {
-  const validFiles = Array.from(fileList).filter(isAudioFile);
-  appendTracks(
-    validFiles.map((file) => ({
-      name: stripExtension(file.name),
-      url: URL.createObjectURL(file),
-    }))
-  );
 }
 
 function addPaths(paths: string[]) {
@@ -214,6 +208,7 @@ onBeforeUnmount(() => {
   <main class="h-screen w-screen flex overflow-hidden bg-zinc-950 text-zinc-100">
     <MediaPlayer
       :track="currentTrack"
+      :next-track="nextTrack"
       :is-playing="isPlaying"
       :current-time="currentTime"
       :duration="duration"
