@@ -16,6 +16,12 @@ export const AUDIO_EXTENSIONS = [
 const AUDIO_EXTENSION_SET = new Set<string>(AUDIO_EXTENSIONS);
 const AUDIO_EXTENSION_REGEX = new RegExp(`\\.(${AUDIO_EXTENSIONS.join("|")})$`, "i");
 
+export interface GroupedAudioInput {
+  filePath: string;
+  dirPath?: string;
+  dirName?: string;
+}
+
 export function isAudioFile(file: File): boolean {
   return file.type.startsWith("audio/") || AUDIO_EXTENSION_REGEX.test(file.name);
 }
@@ -25,24 +31,42 @@ export function isAudioPath(filePath: string): boolean {
   return AUDIO_EXTENSION_SET.has(ext);
 }
 
-export async function collectAudioPaths(paths: string[]): Promise<string[]> {
-  const collected: string[] = [];
+function getBaseName(targetPath: string): string {
+  const cleaned = targetPath.replace(/[/\\]+$/, "");
+  return cleaned.split(/[/\\]/).pop() ?? cleaned;
+}
 
-  async function walk(targetPath: string) {
+export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudioInput[]> {
+  const collected: GroupedAudioInput[] = [];
+
+  async function walk(targetPath: string, rootDir?: { path: string; name: string }) {
     try {
       const entries = await readDir(targetPath);
+      const group = rootDir ?? {
+        path: targetPath,
+        name: getBaseName(targetPath),
+      };
+
       for (const entry of entries) {
         const fullPath = await join(targetPath, entry.name);
         if (entry.isDirectory) {
-          await walk(fullPath);
+          await walk(fullPath, group);
         } else if (entry.isFile && isAudioPath(fullPath)) {
-          collected.push(fullPath);
+          collected.push({
+            filePath: fullPath,
+            dirPath: group.path,
+            dirName: group.name,
+          });
         }
       }
     } catch {
       // Not a directory or unreadable; treat as a direct file path if it is audio
       if (isAudioPath(targetPath)) {
-        collected.push(targetPath);
+        collected.push({
+          filePath: targetPath,
+          dirPath: rootDir?.path,
+          dirName: rootDir?.name,
+        });
       }
     }
   }
@@ -52,6 +76,11 @@ export async function collectAudioPaths(paths: string[]): Promise<string[]> {
   }
 
   return collected;
+}
+
+export async function collectAudioPaths(paths: string[]): Promise<string[]> {
+  const grouped = await collectGroupedAudio(paths);
+  return grouped.map((item) => item.filePath);
 }
 
 export function stripExtension(filename: string): string {
