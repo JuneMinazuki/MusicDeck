@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Track } from "../types";
-import { formatTime } from "../utils/audio";
+import type { Track } from "../../types";
+import { formatTime } from "../../utils/audio";
 
 defineProps<{
   track: Track | null;

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import MediaPlayer from "./components/MediaPlayer.vue";
+import { computed, ref } from "vue";
+import MediaPlayer from "./components/MediaPlayer/MediaPlayer.vue";
 import TrackList from "./components/TrackList/TrackList.vue";
 import { useAudioPlayer } from "./composables/useAudioPlayer";
+import { useQueueState } from "./composables/useQueueState";
 import { useTrackLibrary } from "./composables/useTrackLibrary";
+import type { Track } from "./types";
 
 const {
   tracks,
@@ -51,13 +53,44 @@ function removeTrack(id: string) {
     handleTrackRemoved(id, result.idx);
   }
 }
+
+const defaultOrderedTracks = computed<Track[]>(() => {
+  const dirOrder = new Map<string, number>();
+
+  for (const d of customDirectories.value) {
+    if (typeof d.order === "number") dirOrder.set(d.path, d.order);
+  }
+  for (const t of tracks.value) {
+    if (t.dirPath && typeof t.order === "number") {
+      dirOrder.set(
+        t.dirPath,
+        Math.min(dirOrder.get(t.dirPath) ?? t.order, t.order)
+      );
+    }
+  }
+
+  return [...tracks.value].sort(
+    (a, b) =>
+      (a.dirPath ? dirOrder.get(a.dirPath) ?? a.order ?? 0 : a.order ?? 0) -
+      (b.dirPath ? dirOrder.get(b.dirPath) ?? b.order ?? 0 : b.order ?? 0)
+  );
+});
+
+const {
+  queueTracks,
+  isQueueCustomized,
+  nextTrack: queueNextTrack,
+  removeFromQueue,
+  resetQueueToList,
+  reorderQueue,
+} = useQueueState(tracks, defaultOrderedTracks, currentTrackId, nextTrack);
 </script>
 
 <template>
   <main class="h-screen w-screen flex overflow-hidden bg-zinc-950 text-zinc-100">
     <MediaPlayer
       :track="currentTrack"
-      :next-track="nextTrack"
+      :next-track="queueNextTrack"
       :is-playing="isPlaying"
       :current-time="currentTime"
       :duration="duration"
@@ -74,6 +107,8 @@ function removeTrack(id: string) {
     <TrackList
       :tracks="tracks"
       :custom-directories="customDirectories"
+      :queue-tracks="queueTracks"
+      :is-queue-customized="isQueueCustomized"
       :current-track-id="currentTrackId"
       :is-playing="isPlaying"
       @add-paths="addPaths"
@@ -85,6 +120,9 @@ function removeTrack(id: string) {
       @remove="removeTrack"
       @reorder="reorderTracks"
       @move-directory-to-slot="moveDirectoryToSlot"
+      @remove-from-queue="removeFromQueue"
+      @reorder-queue="reorderQueue"
+      @reset-queue="resetQueueToList"
     />
 
     <audio
