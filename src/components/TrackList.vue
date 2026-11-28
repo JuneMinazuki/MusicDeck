@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Track } from "../types";
 import { AUDIO_EXTENSIONS, collectAudioPaths, formatTime } from "../utils/audio";
 
-defineProps<{
+const props = defineProps<{
   tracks: Track[];
   currentTrackId: string | null;
   isPlaying: boolean;
@@ -15,6 +15,7 @@ const emit = defineEmits<{
   addPaths: [paths: string[]];
   select: [id: string];
   remove: [id: string];
+  reorder: [fromIndex: number, toIndex: number];
 }>();
 
 const isDragging = ref(false);
@@ -22,6 +23,76 @@ const isScanning = ref(false);
 const menuOpen = ref(false);
 const menuRef = ref<HTMLElement | null>(null);
 let unlistenDragDrop: (() => void) | null = null;
+
+// --- Reorder Drag State ---
+const listRef = ref<HTMLElement | null>(null);
+const draggingTrackId = ref<string | null>(null);
+const hoverTargetId = ref<string | null>(null);
+const didReorder = ref(false);
+let dragStartY = 0;
+
+function onRowPointerDown(event: PointerEvent, index: number) {
+  if (event.button !== 0 || (event.target as HTMLElement).closest("button")) {
+    return;
+  }
+
+  const track = props.tracks[index];
+  if (!track) return;
+
+  dragStartY = event.clientY;
+  didReorder.value = false;
+
+  const onPointerMove = (moveEvent: PointerEvent) => {
+    if (!draggingTrackId.value) {
+      if (Math.abs(moveEvent.clientY - dragStartY) < 4) return;
+      draggingTrackId.value = track.id;
+      didReorder.value = true;
+    }
+
+    if (!listRef.value) return;
+
+    const currentIdx = props.tracks.findIndex((t) => t.id === draggingTrackId.value);
+    if (currentIdx === -1) return;
+
+    const items = Array.from(listRef.value.children) as HTMLElement[];
+    hoverTargetId.value = null;
+
+    for (let i = 0; i < items.length; i++) {
+      if (i === currentIdx) continue;
+      const rect = items[i].getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+
+      if (i < currentIdx && moveEvent.clientY < midY) {
+        hoverTargetId.value = props.tracks[i].id;
+        emit("reorder", currentIdx, i);
+        break;
+      } else if (i > currentIdx && moveEvent.clientY > midY) {
+        hoverTargetId.value = props.tracks[i].id;
+        emit("reorder", currentIdx, i);
+        break;
+      }
+    }
+  };
+
+  const onPointerUp = () => {
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+    draggingTrackId.value = null;
+    hoverTargetId.value = null;
+
+    setTimeout(() => {
+      didReorder.value = false;
+    }, 0);
+  };
+
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+}
+
+function handleRowClick(id: string) {
+  if (didReorder.value) return;
+  emit("select", id);
+}
 
 async function handleIncomingPaths(rawPaths: string[]) {
   isScanning.value = true;
@@ -108,6 +179,8 @@ onUnmounted(() => {
           {{
             isScanning
               ? "Scanning for audio..."
+              : draggingTrackId
+              ? "Reordering tracks..."
               : `${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}`
           }}
         </p>
@@ -224,19 +297,48 @@ onUnmounted(() => {
         </p>
       </div>
 
-      <ul v-else class="space-y-1">
+      <ul
+        ref="listRef"
+        v-else
+        class="space-y-1 select-none"
+        :class="{ 'cursor-grabbing': draggingTrackId }"
+      >
         <li
           v-for="(track, index) in tracks"
           :key="track.id"
-          @click="emit('select', track.id)"
-          class="group flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition"
-          :class="
-            track.id === currentTrackId
-              ? 'bg-zinc-800/90 text-zinc-100'
-              : 'text-zinc-300 hover:bg-zinc-900'
-          "
+          @pointerdown="onRowPointerDown($event, index)"
+          @click="handleRowClick(track.id)"
+          class="group flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-lg transition-all duration-150"
+          :class="[
+            draggingTrackId === track.id
+              ? 'bg-zinc-800 text-zinc-100 ring-1 ring-emerald-400/60 shadow-lg shadow-black/50 scale-[1.015] cursor-grabbing z-20 relative'
+              : hoverTargetId === track.id
+              ? 'bg-zinc-800/60 ring-1 ring-zinc-600'
+              : track.id === currentTrackId
+              ? 'bg-zinc-800/90 text-zinc-100 cursor-grab active:cursor-grabbing'
+              : 'text-zinc-300 hover:bg-zinc-900 hover:ring-1 hover:ring-zinc-800 cursor-grab active:cursor-grabbing',
+          ]"
         >
-          <div class="flex items-center gap-3 min-w-0">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <!-- Grip Handle -->
+            <svg
+              class="w-3.5 h-3.5 shrink-0 transition-colors"
+              :class="
+                draggingTrackId === track.id
+                  ? 'text-emerald-400'
+                  : 'text-zinc-600 group-hover:text-zinc-300'
+              "
+              viewBox="0 0 24 24"
+              fill="currentColor"
+            >
+              <circle cx="9" cy="6" r="1.5" />
+              <circle cx="15" cy="6" r="1.5" />
+              <circle cx="9" cy="12" r="1.5" />
+              <circle cx="15" cy="12" r="1.5" />
+              <circle cx="9" cy="18" r="1.5" />
+              <circle cx="15" cy="18" r="1.5" />
+            </svg>
+
             <span class="w-5 text-xs text-center tabular-nums shrink-0 text-zinc-500">
               <span
                 v-if="track.id === currentTrackId && isPlaying"

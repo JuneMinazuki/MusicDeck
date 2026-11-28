@@ -74,6 +74,21 @@ function appendTracks(items: DraftTrack[]) {
   }
 }
 
+function reorderTracks(fromIndex: number, toIndex: number) {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= tracks.value.length ||
+    toIndex >= tracks.value.length
+  ) {
+    return;
+  }
+
+  const [moved] = tracks.value.splice(fromIndex, 1);
+  tracks.value.splice(toIndex, 0, moved);
+}
+
 function addPaths(paths: string[]) {
   const validPaths = paths.filter(isAudioPath);
   appendTracks(
@@ -229,6 +244,7 @@ onBeforeUnmount(() => {
       @add-paths="addPaths"
       @select="selectTrack"
       @remove="removeTrack"
+      @reorder="reorderTracks"
     />
 
     <audio
