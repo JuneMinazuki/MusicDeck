@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { Track } from "../../types";
+import type { RepeatMode, Track } from "../../types";
 import { formatTime } from "../../utils/audio";
+import PlayerControls from "./PlayerControls.vue";
 
-defineProps<{
+const props = defineProps<{
   track: Track | null;
   nextTrack: Track | null;
   isPlaying: boolean;
@@ -11,6 +12,8 @@ defineProps<{
   volume: number;
   hasPrev: boolean;
   hasNext: boolean;
+  isRandom: boolean;
+  repeatMode: RepeatMode;
 }>();
 
 const emit = defineEmits<{
@@ -19,6 +22,8 @@ const emit = defineEmits<{
   next: [];
   seek: [time: number];
   "update:volume": [volume: number];
+  "update:isRandom": [value: boolean];
+  "update:repeatMode": [mode: RepeatMode];
 }>();
 
 function onSeekInput(event: Event) {
@@ -29,6 +34,12 @@ function onSeekInput(event: Event) {
 function onVolumeInput(event: Event) {
   const target = event.target as HTMLInputElement;
   emit("update:volume", Number(target.value));
+}
+
+function cycleRepeat() {
+  const order: RepeatMode[] = ["off", "all", "one"];
+  const next = order[(order.indexOf(props.repeatMode) + 1) % order.length];
+  emit("update:repeatMode", next);
 }
 </script>
 
@@ -59,7 +70,14 @@ function onVolumeInput(event: Event) {
           Next Up
         </span>
         <p
-          v-if="nextTrack"
+          v-if="repeatMode === 'one' && track"
+          class="text-xs text-zinc-300 truncate mt-1.5"
+          :title="track.name"
+        >
+          {{ track.name }} <span class="text-zinc-500">(Repeating)</span>
+        </p>
+        <p
+          v-else-if="nextTrack"
           class="text-xs text-zinc-300 truncate mt-1.5"
           :title="nextTrack.name"
         >
@@ -91,57 +109,19 @@ function onVolumeInput(event: Event) {
         </div>
       </div>
 
-      <!-- Playback Buttons -->
-      <div class="flex items-center justify-center gap-5">
-        <button
-          type="button"
-          :disabled="!hasPrev"
-          @click="emit('prev')"
-          title="Previous"
-          class="p-2 rounded-full text-zinc-300 hover:text-white hover:bg-zinc-800 transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-        >
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-          </svg>
-        </button>
-
-        <button
-          type="button"
-          :disabled="!track"
-          @click="emit('togglePlay')"
-          :title="isPlaying ? 'Pause' : 'Play'"
-          class="w-12 h-12 rounded-full bg-zinc-100 text-zinc-950 hover:bg-white transition flex items-center justify-center shadow disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-        >
-          <svg
-            v-if="isPlaying"
-            class="w-5 h-5"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-          >
-            <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
-          </svg>
-          <svg
-            v-else
-            class="w-5 h-5 ml-0.5"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-          >
-            <path d="M8 5v14l11-7z" />
-          </svg>
-        </button>
-
-        <button
-          type="button"
-          :disabled="!hasNext"
-          @click="emit('next')"
-          title="Next"
-          class="p-2 rounded-full text-zinc-300 hover:text-white hover:bg-zinc-800 transition disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-        >
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-          </svg>
-        </button>
-      </div>
+      <PlayerControls
+        :has-track="Boolean(track)"
+        :is-playing="isPlaying"
+        :has-prev="hasPrev"
+        :has-next="hasNext"
+        :is-random="isRandom"
+        :repeat-mode="repeatMode"
+        @toggle-random="emit('update:isRandom', !isRandom)"
+        @prev="emit('prev')"
+        @toggle-play="emit('togglePlay')"
+        @next="emit('next')"
+        @cycle-repeat="cycleRepeat"
+      />
 
       <!-- Volume -->
       <div class="flex items-center gap-2.5 pt-1">

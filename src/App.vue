@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import MediaPlayer from "./components/MediaPlayer/MediaPlayer.vue";
 import TrackList from "./components/TrackList/TrackList.vue";
 import { useAudioPlayer } from "./composables/useAudioPlayer";
@@ -32,6 +32,8 @@ const {
   currentTime,
   duration,
   volume,
+  isRandom,
+  repeatMode,
   currentTrack,
   hasPrev,
   hasNext,
@@ -83,25 +85,40 @@ const {
   removeFromQueue,
   resetQueueToList,
   reorderQueue,
-} = useQueueState(tracks, defaultOrderedTracks, currentTrackId, nextTrack);
+  applyRandomQueue,
+} = useQueueState(
+  tracks,
+  defaultOrderedTracks,
+  currentTrackId,
+  nextTrack,
+  repeatMode
+);
+
+watch(isRandom, (enabled) => {
+  applyRandomQueue(enabled, currentTrackId.value);
+});
 </script>
 
 <template>
   <main class="h-screen w-screen flex overflow-hidden bg-zinc-950 text-zinc-100">
     <MediaPlayer
       :track="currentTrack"
-      :next-track="queueNextTrack"
+      :next-track="queueNextTrack ?? nextTrack"
       :is-playing="isPlaying"
       :current-time="currentTime"
       :duration="duration"
       :volume="volume"
       :has-prev="hasPrev"
       :has-next="hasNext"
+      :is-random="isRandom"
+      :repeat-mode="repeatMode"
       @toggle-play="togglePlay"
       @prev="playPrev"
       @next="playNext"
       @seek="seek"
       @update:volume="volume = $event"
+      @update:is-random="isRandom = $event"
+      @update:repeat-mode="repeatMode = $event"
     />
 
     <TrackList

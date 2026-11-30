@@ -1,5 +1,5 @@
 import { computed, ref, watch, type Ref } from "vue";
-import type { Track } from "../types";
+import type { Track, RepeatMode } from "../types";
 
 export function mapTrackIds(tracks: Track[], ids: string[]): Track[] {
   const byId = new Map(tracks.map((t) => [t.id, t]));
@@ -10,7 +10,8 @@ export function useQueueState(
   tracks: Ref<Track[]>,
   defaultOrderedTracks: Ref<Track[]>,
   currentTrackId: Ref<string | null>,
-  fallbackNextTrack: Ref<Track | null>
+  fallbackNextTrack: Ref<Track | null>,
+  repeatMode: Ref<RepeatMode>
 ) {
   const customQueueIds = ref<string[] | null>(null);
 
@@ -37,7 +38,11 @@ export function useQueueState(
       return queue[0] ?? fallbackNextTrack.value;
     }
 
-    return queue[currentIdx + 1] ?? null;
+    if (currentIdx + 1 < queue.length) {
+      return queue[currentIdx + 1];
+    }
+
+    return repeatMode.value === "all" ? queue[0] : null;
   });
 
   watch(
@@ -92,6 +97,42 @@ export function useQueueState(
     customQueueIds.value = updated;
   }
 
+  function shuffleIds(ids: string[]): string[] {
+    const copy = [...ids];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function applyRandomQueue(enabled: boolean, activeTrackId: string | null) {
+    if (!enabled) {
+      customQueueIds.value = null;
+      return;
+    }
+
+    const baseIds = (customQueueIds.value ?? defaultOrderedTracks.value.map((t) => t.id)).filter(
+      (id) => tracks.value.some((t) => t.id === id)
+    );
+
+    if (baseIds.length <= 1) {
+      customQueueIds.value = baseIds;
+      return;
+    }
+
+    if (activeTrackId && baseIds.includes(activeTrackId)) {
+      const remaining = shuffleIds(baseIds.filter((id) => id !== activeTrackId));
+      const currentIdx = baseIds.indexOf(activeTrackId);
+      // Keep current track where it is and shuffle the rest around it
+      const merged = [...remaining];
+      merged.splice(Math.min(currentIdx, merged.length), 0, activeTrackId);
+      customQueueIds.value = merged;
+    } else {
+      customQueueIds.value = shuffleIds(baseIds);
+    }
+  }
+
   return {
     customQueueIds,
     isQueueCustomized,
@@ -101,6 +142,7 @@ export function useQueueState(
     removeFromQueue,
     resetQueueToList,
     reorderQueue,
+    applyRandomQueue
   };
 }
 

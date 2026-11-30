@@ -14,3 +14,5 @@ export interface CustomDirectory {
   path: string;
   order?: number;
 }
+
+export type RepeatMode = "off" | "all" | "one";
