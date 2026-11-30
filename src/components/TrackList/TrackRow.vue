@@ -19,6 +19,7 @@ const emit = defineEmits<{
   pointerdown: [event: PointerEvent, queueIndex: number];
   click: [id: string];
   remove: [id: string];
+  contextmenu: [event: MouseEvent, trackId: string];
 }>();
 </script>
 
@@ -27,6 +28,7 @@ const emit = defineEmits<{
     :data-track-id="track.id"
     @pointerdown="emit('pointerdown', $event, queueIndex)"
     @click="emit('click', track.id)"
+    @contextmenu.stop.prevent="emit('contextmenu', $event, track.id)"
     class="group flex items-center justify-between gap-3 px-2.5 rounded-lg cursor-grab active:cursor-grabbing"
     :class="[
       inDirectory ? 'py-2 transition-colors' : 'py-2.5 transition-all duration-150',
