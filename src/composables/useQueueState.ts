@@ -17,6 +17,36 @@ export function useQueueState(
 
   const isQueueCustomized = computed(() => customQueueIds.value !== null);
 
+  const playNextIds = ref<string[]>([]);
+
+  const playNextTracks = computed<Track[]>(() =>
+    mapTrackIds(tracks.value, playNextIds.value)
+  );
+
+  watch(tracks, () => {
+    const validIds = new Set(tracks.value.map((t) => t.id));
+    playNextIds.value = playNextIds.value.filter((id) => validIds.has(id));
+  });
+
+  function enqueuePlayNext(trackId: string) {
+    if (!tracks.value.some((t) => t.id === trackId)) return;
+    // Always append to the end of the Play Next queue
+    playNextIds.value = [...playNextIds.value, trackId];
+  }
+
+  function consumePlayNextTrack(trackId: string) {
+    const idx = playNextIds.value.indexOf(trackId);
+    if (idx !== -1) {
+      const next = [...playNextIds.value];
+      next.splice(idx, 1);
+      playNextIds.value = next;
+    }
+  }
+
+  function removePlayNext(trackId: string) {
+    playNextIds.value = playNextIds.value.filter((id) => id !== trackId);
+  }
+
   const queueTrackIds = computed<string[]>(() =>
     customQueueIds.value ?? defaultOrderedTracks.value.map((t) => t.id)
   );
@@ -26,6 +56,10 @@ export function useQueueState(
   );
 
   const nextTrack = computed<Track | null>(() => {
+    if (playNextTracks.value.length > 0) {
+      return playNextTracks.value[0];
+    }
+
     const queue = queueTracks.value;
     if (queue.length === 0) return null;
 
@@ -139,9 +173,13 @@ export function useQueueState(
     queueTrackIds,
     queueTracks,
     nextTrack,
+    playNextTracks,
     removeFromQueue,
     resetQueueToList,
     reorderQueue,
-    applyRandomQueue
+    applyRandomQueue,
+    enqueuePlayNext,
+    removePlayNext,
+    consumePlayNextTrack
   };
 }

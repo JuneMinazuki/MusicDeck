@@ -20,6 +20,7 @@ const props = defineProps<{
   tracks: Track[];
   customDirectories: CustomDirectory[];
   queueTracks: Track[];
+  playNextTracks: Track[];
   isQueueCustomized: boolean;
   currentTrackId: string | null;
   isPlaying: boolean;
@@ -41,8 +42,10 @@ const emit = defineEmits<{
     placeAfter: boolean
   ];
   removeFromQueue: [id: string];
+  removePlayNext: [id: string];
   reorderQueue: [fromIndex: number, toIndex: number];
   resetQueue: [];
+  playNext: [trackId: string];
 }>();
 
 const activeTab = ref<"list" | "queue">("list");
@@ -212,6 +215,45 @@ async function openFolderPicker() {
   }
 }
 
+
+const trackMenuRef = ref<HTMLElement | null>(null);
+
+const trackContextMenu = ref<{
+  open: boolean;
+  x: number;
+  y: number;
+  trackId: string | null;
+}>({
+  open: false,
+  x: 0,
+  y: 0,
+  trackId: null,
+});
+
+function openTrackContextMenu(event: MouseEvent, trackId: string) {
+  if (activeTab.value !== "list") return;
+  closeContextMenu();
+  menuOpen.value = false;
+  trackContextMenu.value = {
+    open: true,
+    x: event.clientX,
+    y: event.clientY,
+    trackId,
+  };
+}
+
+function closeTrackContextMenu() {
+  trackContextMenu.value.open = false;
+  trackContextMenu.value.trackId = null;
+}
+
+function handlePlayNextFromMenu() {
+  if (trackContextMenu.value.trackId) {
+    emit("playNext", trackContextMenu.value.trackId);
+  }
+  closeTrackContextMenu();
+}
+
 function onDocumentClick(event: MouseEvent) {
   const menuEl = headerRef.value?.menuRef;
   if (menuEl && !menuEl.contains(event.target as Node)) {
@@ -221,11 +263,15 @@ function onDocumentClick(event: MouseEvent) {
   if (ctxEl && !ctxEl.contains(event.target as Node)) {
     closeContextMenu();
   }
+  if (trackMenuRef.value && !trackMenuRef.value.contains(event.target as Node)) {
+    closeTrackContextMenu();
+  }
 }
 
 function onKeyDown(event: KeyboardEvent) {
   if (event.key === "Escape") {
     closeContextMenu();
+    closeTrackContextMenu();
     if (isCreatingDir.value) cancelNewDirectory();
     if (renamingDirPath.value) cancelRenameDirectory();
   }
@@ -475,6 +521,7 @@ onUnmounted(() => {
                   @pointerdown="onRowPointerDown"
                   @click="handleRowClick"
                   @remove="emit('remove', $event)"
+                  @contextmenu="openTrackContextMenu"
                 />
               </ul>
             </li>
@@ -492,6 +539,7 @@ onUnmounted(() => {
               @pointerdown="onRowPointerDown"
               @click="handleRowClick"
               @remove="emit('remove', $event)"
+              @contextmenu="openTrackContextMenu"
             />
           </template>
         </ul>
@@ -501,10 +549,12 @@ onUnmounted(() => {
     <QueueTab
       v-else
       :tracks="queueTracks"
+      :play-next-tracks="playNextTracks"
       :current-track-id="currentTrackId"
       :is-playing="isPlaying"
       @select="emit('select', $event)"
       @remove="emit('removeFromQueue', $event)"
+      @remove-play-next="emit('removePlayNext', $event)"
       @reorder="(from, to) => emit('reorderQueue', from, to)"
     />
 
@@ -526,6 +576,23 @@ onUnmounted(() => {
       <p class="text-sm font-medium text-zinc-200">
         Drop audio files or folders to add
       </p>
+    </div>
+
+    <!-- Track Context Menu -->
+    <div
+      v-if="trackContextMenu.open && trackContextMenu.trackId"
+      ref="trackMenuRef"
+      :style="{ top: `${trackContextMenu.y}px`, left: `${trackContextMenu.x}px` }"
+      class="fixed w-40 rounded-lg border border-zinc-800 bg-zinc-900 shadow-lg py-1 z-50"
+      @click.stop
+    >
+      <button
+        type="button"
+        @click="handlePlayNextFromMenu"
+        class="w-full flex items-center gap-2 px-3 py-2 text-left text-xs text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
+      >
+        Play Next
+      </button>
     </div>
   </section>
 </template>

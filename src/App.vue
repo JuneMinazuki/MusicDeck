@@ -25,6 +25,8 @@ const {
 });
 
 const audioRef = ref<HTMLAudioElement | null>(null);
+const getNextTrackRef = ref<(() => Track | null) | null>(null);
+const consumePlayNextRef = ref<((trackId: string) => void) | null>(null);
 
 const {
   currentTrackId,
@@ -47,7 +49,10 @@ const {
   onTimeUpdate,
   onLoadedMetadata,
   onEnded,
-} = useAudioPlayer(tracks, audioRef);
+} = useAudioPlayer(tracks, audioRef, {
+  getNextTrack: () => getNextTrackRef.value?.() ?? null,
+  consumePlayNextTrack: (trackId) => consumePlayNextRef.value?.(trackId),
+});
 
 function removeTrack(id: string) {
   const result = removeTrackById(id);
@@ -80,8 +85,12 @@ const defaultOrderedTracks = computed<Track[]>(() => {
 
 const {
   queueTracks,
+  playNextTracks,
   isQueueCustomized,
   nextTrack: queueNextTrack,
+  enqueuePlayNext,
+  removePlayNext,
+  consumePlayNextTrack,
   removeFromQueue,
   resetQueueToList,
   reorderQueue,
@@ -93,6 +102,9 @@ const {
   nextTrack,
   repeatMode
 );
+
+getNextTrackRef.value = () => queueNextTrack.value;
+consumePlayNextRef.value = consumePlayNextTrack;
 
 watch(isRandom, (enabled) => {
   applyRandomQueue(enabled, currentTrackId.value);
@@ -125,9 +137,12 @@ watch(isRandom, (enabled) => {
       :tracks="tracks"
       :custom-directories="customDirectories"
       :queue-tracks="queueTracks"
+      :play-next-tracks="playNextTracks"
       :is-queue-customized="isQueueCustomized"
       :current-track-id="currentTrackId"
       :is-playing="isPlaying"
+      @play-next="enqueuePlayNext"
+      @remove-play-next="removePlayNext"
       @add-paths="addPaths"
       @add-grouped="addGroupedAudio"
       @create-directory="createDirectory"

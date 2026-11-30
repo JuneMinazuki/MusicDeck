@@ -3,8 +3,12 @@ import type { RepeatMode, Track } from "../types";
 
 export function useAudioPlayer(
   tracks: Ref<Track[]>,
-  audioRef: Ref<HTMLAudioElement | null>
-) {
+  audioRef: Ref<HTMLAudioElement | null>,
+  options?: {
+    getNextTrack?: () => Track | null;
+    consumePlayNextTrack?: (trackId: string) => void;
+  }
+){
   const currentTrackId = ref<string | null>(null);
   const isPlaying = ref(false);
   const currentTime = ref(0);
@@ -82,6 +86,7 @@ export function useAudioPlayer(
       historyIds.value.push(currentTrackId.value);
     }
     currentTrackId.value = id;
+    options?.consumePlayNextTrack?.(id);
     currentTime.value = 0;
     playCurrentTrack();
   }
@@ -123,6 +128,18 @@ export function useAudioPlayer(
     if (fromEnded && repeatMode.value === "one" && currentTrack.value) {
       currentTime.value = 0;
       if (audioRef.value) audioRef.value.currentTime = 0;
+      playCurrentTrack();
+      return;
+    }
+
+    const customNext = options?.getNextTrack?.() ?? null;
+    if (customNext) {
+      if (currentTrackId.value) {
+        historyIds.value.push(currentTrackId.value);
+      }
+      currentTrackId.value = customNext.id;
+      options?.consumePlayNextTrack?.(customNext.id);
+      currentTime.value = 0;
       playCurrentTrack();
       return;
     }
