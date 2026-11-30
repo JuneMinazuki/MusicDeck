@@ -3,6 +3,9 @@ import { join } from "@tauri-apps/api/path";
 
 export const AUDIO_EXTENSIONS = [
   "mp3",
+  "mpeg",
+  "mp2",
+  "mpa",
   "wav",
   "ogg",
   "flac",

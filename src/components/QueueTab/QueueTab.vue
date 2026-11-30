@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { useQueueDragReorder } from "../../composables/useQueueState";
+import { useQueueDragReorder } from "../../composables/useQueueDragReorder";
 import type { Track } from "../../types";
 import QueueTrackRow from "./QueueTrackRow.vue";
 
