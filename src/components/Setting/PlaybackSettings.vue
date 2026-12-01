@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { usePlaybackSettings } from "../../composables/usePlaybackSettings";
-import EqualizerPanel from "./EqualizerPanel.vue";
 import SettingToggleRow from "./SettingToggleRow.vue";
 
 const { settings } = usePlaybackSettings();
@@ -40,13 +39,6 @@ const { settings } = usePlaybackSettings();
         </span>
       </div>
     </div>
-
-    <SettingToggleRow
-      v-model="settings.equalizeVolume"
-      title="Equalize Volume"
-      description="Analyze track loudness and normalize volume across tracks."
-      bordered
-    />
 
     <SettingToggleRow
       v-model="settings.skipEmptySections"
@@ -90,7 +82,5 @@ const { settings } = usePlaybackSettings();
         </button>
       </div>
     </div>
-
-    <EqualizerPanel />
   </div>
 </template>

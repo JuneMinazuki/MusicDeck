@@ -1,12 +1,11 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from "vue";
 import type { RepeatMode, Track } from "../types";
-import { EQ_BANDS, usePlaybackSettings } from "./usePlaybackSettings";
+import { usePlaybackSettings } from "./usePlaybackSettings";
 import { analyzeTrackAudio, getCachedTrackAnalysis } from "../utils/audioAnalysis";
 
 interface OutgoingCrossfadeDeck {
   audio: HTMLAudioElement;
-  source: MediaElementAudioSourceNode;
-  gain: GainNode;
+  fadeInterval: number | null;
   cleanupTimer: number | null;
   disposed: boolean;
 }
@@ -30,16 +29,13 @@ export function useAudioPlayer(
   const repeatMode = ref<RepeatMode>("off");
   const historyIds = ref<string[]>([]);
 
-  // Web Audio graph state
-  let audioCtx: AudioContext | null = null;
-  let sourceNode: MediaElementAudioSourceNode | null = null;
-  let connectedAudioEl: HTMLAudioElement | null = null;
-  let eqFilters: BiquadFilterNode[] = [];
-  let mainGainNode: GainNode | null = null;
-
-  // Crossfade state
+  // Crossfade & seek state
   const outgoingDecks = new Set<OutgoingCrossfadeDeck>();
   let crossfadeTriggeredForTrackId: string | null = null;
+  let isSeekingMedia = false;
+  let pendingSeekTarget: number | null = null;
+  let hasManualSeeked = false;
+  let analysisTimerId: number | null = null;
 
   const currentIndex = computed(() =>
     tracks.value.findIndex((t) => t.id === currentTrackId.value)
@@ -63,78 +59,16 @@ export function useAudioPlayer(
     return currentIndex.value < tracks.value.length - 1;
   });
 
-  function ensureAudioGraph(audio: HTMLAudioElement) {
-    if (!audioCtx) {
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      audioCtx = new Ctx();
-    }
-    if (audioCtx.state === "suspended") {
-      audioCtx.resume().catch(() => {});
-    }
-
-    if (connectedAudioEl !== audio) {
-      try {
-        sourceNode = audioCtx.createMediaElementSource(audio);
-        connectedAudioEl = audio;
-
-        eqFilters = EQ_BANDS.map((band) => {
-          const filter = audioCtx!.createBiquadFilter();
-          filter.type = band.type;
-          filter.frequency.value = band.frequency;
-          filter.Q.value = 1.0;
-          filter.gain.value = 0;
-          return filter;
-        });
-
-        mainGainNode = audioCtx.createGain();
-        mainGainNode.gain.value = computeTargetGain();
-
-        let prev: AudioNode = sourceNode;
-        for (const filter of eqFilters) {
-          prev.connect(filter);
-          prev = filter;
-        }
-        prev.connect(mainGainNode);
-        mainGainNode.connect(audioCtx.destination);
-
-        // Let GainNode control volume + normalization
-        audio.volume = 1;
-        applyEqSettings();
-      } catch {
-        // Fallback to native HTMLAudioElement volume if Web Audio fails
-        audio.volume = volume.value;
-      }
+  function clearScheduledAnalysis() {
+    if (analysisTimerId !== null) {
+      window.clearTimeout(analysisTimerId);
+      analysisTimerId = null;
     }
   }
 
-  function applyEqSettings() {
-    if (!audioCtx || eqFilters.length === 0) return;
-    const now = audioCtx.currentTime;
-    eqFilters.forEach((filter, idx) => {
-      const gain = settings.value.eqEnabled ? (settings.value.eqBands[idx] ?? 0) : 0;
-      filter.gain.setTargetAtTime(gain, now, 0.02);
-    });
-  }
-
-  function computeTargetGain(trackId = currentTrackId.value): number {
-    let norm = 1;
-    if (settings.value.equalizeVolume && trackId) {
-      const analysis = getCachedTrackAnalysis(trackId);
-      if (analysis) {
-        norm = analysis.normalizationGain;
-      }
-    }
-    return Math.max(0, Math.min(2, volume.value * norm));
-  }
-
-  function applyGain(rampSeconds = 0.02) {
-    if (mainGainNode && audioCtx) {
-      const now = audioCtx.currentTime;
-      mainGainNode.gain.setTargetAtTime(computeTargetGain(), now, rampSeconds);
-    } else if (audioRef.value) {
-      audioRef.value.volume = volume.value;
+  function applyGain() {
+    if (audioRef.value) {
+      audioRef.value.volume = Math.max(0, Math.min(1, volume.value));
     }
   }
 
@@ -169,6 +103,7 @@ export function useAudioPlayer(
     knownDuration: number
   ) {
     if (!settings.value.skipEmptySections) return;
+    if (hasManualSeeked || isSeekingMedia) return;
     if (currentTrackId.value !== trackId) return;
     if (leadingSilenceEnd <= 0.1) return;
 
@@ -185,36 +120,49 @@ export function useAudioPlayer(
     }
   }
 
-  async function runTrackAnalysis(track: Track) {
-    if (!settings.value.equalizeVolume && !settings.value.skipEmptySections) {
+  function scheduleTrackAnalysis(track: Track, delayMs = 250) {
+    clearScheduledAnalysis();
+    if (!settings.value.skipEmptySections) {
       return;
     }
 
-    const analysis = await analyzeTrackAudio(track.id, track.url, audioCtx);
-    if (!analysis || currentTrackId.value !== track.id) return;
+    const targetTrackId = track.id;
+    const targetUrl = track.url;
 
-    if (settings.value.equalizeVolume) {
-      applyGain();
-    }
+    analysisTimerId = window.setTimeout(async () => {
+      analysisTimerId = null;
+      if (currentTrackId.value !== targetTrackId) return;
 
-    if (settings.value.skipEmptySections && audioRef.value) {
-      const effectiveDuration =
-        duration.value > 0 ? duration.value : analysis.duration;
-      applyLeadingSilenceIfNeeded(
-        audioRef.value,
-        track.id,
-        analysis.leadingSilenceEnd,
-        effectiveDuration
-      );
-    }
+      const analysis = await analyzeTrackAudio(targetTrackId, targetUrl);
+      if (!analysis || currentTrackId.value !== targetTrackId) return;
+
+      if (
+        settings.value.skipEmptySections &&
+        audioRef.value &&
+        !hasManualSeeked &&
+        !isSeekingMedia
+      ) {
+        const effectiveDuration =
+          duration.value > 0 ? duration.value : analysis.duration;
+        applyLeadingSilenceIfNeeded(
+          audioRef.value,
+          targetTrackId,
+          analysis.leadingSilenceEnd,
+          effectiveDuration
+        );
+      }
+    }, delayMs);
   }
 
-  async function playCurrentTrack(fadeInDuration = 0, startAtLeadingSilence = false) {
+  async function playCurrentTrack(_fadeInDuration = 0, startAtLeadingSilence = false) {
     await nextTick();
     const audio = audioRef.value;
     if (!audio || !currentTrack.value) return;
 
-    ensureAudioGraph(audio);
+    clearScheduledAnalysis();
+    hasManualSeeked = false;
+    isSeekingMedia = false;
+    pendingSeekTarget = null;
     crossfadeTriggeredForTrackId = null;
 
     const track = currentTrack.value;
@@ -227,25 +175,12 @@ export function useAudioPlayer(
       }
     }
 
-    if (mainGainNode && audioCtx) {
-      const now = audioCtx.currentTime;
-      const target = computeTargetGain(track.id);
-      mainGainNode.gain.cancelScheduledValues(now);
-      if (fadeInDuration > 0) {
-        mainGainNode.gain.setValueAtTime(0.0001, now);
-        mainGainNode.gain.linearRampToValueAtTime(Math.max(0.0001, target), now + fadeInDuration);
-      } else {
-        mainGainNode.gain.setValueAtTime(target, now);
-      }
-    } else {
-      audio.volume = volume.value;
-    }
-
-    runTrackAnalysis(track);
+    applyGain();
 
     try {
       await audio.play();
       isPlaying.value = true;
+      scheduleTrackAnalysis(track, 250);
     } catch {
       isPlaying.value = false;
     }
@@ -254,6 +189,10 @@ export function useAudioPlayer(
   function disposeOutgoingDeck(deck: OutgoingCrossfadeDeck) {
     if (deck.disposed) return;
     deck.disposed = true;
+    if (deck.fadeInterval !== null) {
+      window.clearInterval(deck.fadeInterval);
+      deck.fadeInterval = null;
+    }
     if (deck.cleanupTimer !== null) {
       window.clearTimeout(deck.cleanupTimer);
       deck.cleanupTimer = null;
@@ -264,12 +203,6 @@ export function useAudioPlayer(
       deck.audio.load();
     } catch {
       // Ignore cleanup errors
-    }
-    try {
-      deck.source.disconnect();
-      deck.gain.disconnect();
-    } catch {
-      // Ignore disconnect errors
     }
     outgoingDecks.delete(deck);
   }
@@ -283,35 +216,29 @@ export function useAudioPlayer(
   function triggerCrossfadeToNext() {
     const outgoingTrack = currentTrack.value;
     const audio = audioRef.value;
-    if (!outgoingTrack || !audio || !audioCtx || !mainGainNode) {
+    if (!outgoingTrack || !audio) {
       playNext(true);
       return;
     }
 
     const fadeSec = Math.max(1, Math.min(12, settings.value.crossfadeDuration));
     const outgoingTime = audio.currentTime;
-    const outgoingGain = Math.max(0.0001, computeTargetGain(outgoingTrack.id));
+    const startVol = Math.max(0, Math.min(1, volume.value));
 
     const outAudio = new Audio();
     outAudio.preload = "auto";
-    outAudio.volume = 1;
-
-    const outSource = audioCtx.createMediaElementSource(outAudio);
-    const outGain = audioCtx.createGain();
-    outSource.connect(outGain);
-    outGain.connect(audioCtx.destination);
+    outAudio.volume = startVol;
 
     const deck: OutgoingCrossfadeDeck = {
       audio: outAudio,
-      source: outSource,
-      gain: outGain,
+      fadeInterval: null,
       cleanupTimer: null,
       disposed: false,
     };
     outgoingDecks.add(deck);
 
     const startFadeOut = () => {
-      if (deck.disposed || !audioCtx) return;
+      if (deck.disposed) return;
       try {
         if (outgoingTime > 0 && Number.isFinite(outgoingTime)) {
           outAudio.currentTime = outgoingTime;
@@ -320,16 +247,28 @@ export function useAudioPlayer(
         // Ignore seek timing issues if near end
       }
 
-      const now = audioCtx.currentTime;
-      outGain.gain.cancelScheduledValues(now);
-      outGain.gain.setValueAtTime(outgoingGain, now);
-      outGain.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec);
+      const startMs = performance.now();
+      const durationMs = fadeSec * 1000;
 
       outAudio.play().catch(() => disposeOutgoingDeck(deck));
 
+      deck.fadeInterval = window.setInterval(() => {
+        if (deck.disposed) return;
+        const elapsed = performance.now() - startMs;
+        const progress = Math.min(1, elapsed / durationMs);
+        outAudio.volume = Math.max(0, startVol * (1 - progress));
+        if (progress >= 1) {
+          if (deck.fadeInterval !== null) {
+            window.clearInterval(deck.fadeInterval);
+            deck.fadeInterval = null;
+          }
+          disposeOutgoingDeck(deck);
+        }
+      }, 50);
+
       deck.cleanupTimer = window.setTimeout(() => {
         disposeOutgoingDeck(deck);
-      }, fadeSec * 1000 + 250);
+      }, durationMs + 300);
     };
 
     outAudio.src = outgoingTrack.url;
@@ -463,6 +402,7 @@ export function useAudioPlayer(
     historyIds.value = historyIds.value.filter((id) => id !== removedId);
     if (currentTrackId.value !== removedId) return;
 
+    clearScheduledAnalysis();
     stopOutgoingCrossfades();
     const wasPlaying = isPlaying.value;
     isPlaying.value = false;
@@ -483,13 +423,60 @@ export function useAudioPlayer(
   function seek(time: number) {
     const audio = audioRef.value;
     if (!audio) return;
-    audio.currentTime = time;
-    currentTime.value = time;
+
+    const maxDur =
+      Number.isFinite(audio.duration) && audio.duration > 0
+        ? audio.duration
+        : duration.value > 0
+          ? duration.value
+          : Infinity;
+
+    const target = Number.isFinite(time)
+      ? Math.max(0, Math.min(time, maxDur))
+      : 0;
+
+    if (target < audio.currentTime) {
+      crossfadeTriggeredForTrackId = null;
+    }
+
+    hasManualSeeked = true;
+    pendingSeekTarget = target;
+    currentTime.value = target;
+
+    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      if (Math.abs(audio.currentTime - target) > 0.01) {
+        isSeekingMedia = true;
+        audio.currentTime = target;
+      } else {
+        isSeekingMedia = false;
+        pendingSeekTarget = null;
+      }
+    } else {
+      isSeekingMedia = true;
+    }
+  }
+
+  function onSeeked() {
+    const audio = audioRef.value;
+    isSeekingMedia = false;
+    pendingSeekTarget = null;
+    if (!audio) return;
+    currentTime.value = audio.currentTime;
   }
 
   function onTimeUpdate() {
     const audio = audioRef.value;
     if (!audio) return;
+
+    if (audio.seeking) {
+      return;
+    }
+
+    if (isSeekingMedia) {
+      isSeekingMedia = false;
+      pendingSeekTarget = null;
+    }
+
     currentTime.value = audio.currentTime;
 
     const track = currentTrack.value;
@@ -544,6 +531,12 @@ export function useAudioPlayer(
     if (Number.isFinite(audio.duration)) {
       duration.value = audio.duration;
     }
+
+    if (pendingSeekTarget !== null) {
+      audio.currentTime = pendingSeekTarget;
+      return;
+    }
+
     if (settings.value.skipEmptySections && currentTrack.value) {
       const cached = getCachedTrackAnalysis(currentTrack.value.id);
       if (cached && cached.leadingSilenceEnd > 0.1) {
@@ -566,37 +559,19 @@ export function useAudioPlayer(
   });
 
   watch(
-    () => [settings.value.eqEnabled, settings.value.eqBands],
-    () => {
-      applyEqSettings();
-    },
-    { deep: true }
-  );
-
-  watch(
-    () => settings.value.equalizeVolume,
-    () => {
-      applyGain();
-      if (settings.value.equalizeVolume && currentTrack.value) {
-        runTrackAnalysis(currentTrack.value);
-      }
-    }
-  );
-
-  watch(
     () => settings.value.skipEmptySections,
     (enabled) => {
       if (enabled && currentTrack.value) {
-        runTrackAnalysis(currentTrack.value);
+        scheduleTrackAnalysis(currentTrack.value, 50);
+      } else {
+        clearScheduledAnalysis();
       }
     }
   );
 
   onBeforeUnmount(() => {
+    clearScheduledAnalysis();
     stopOutgoingCrossfades();
-    if (audioCtx && audioCtx.state !== "closed") {
-      audioCtx.close().catch(() => {});
-    }
   });
 
   return {
@@ -618,6 +593,7 @@ export function useAudioPlayer(
     playNext,
     handleTrackRemoved,
     seek,
+    onSeeked,
     onTimeUpdate,
     onLoadedMetadata,
     onEnded,
