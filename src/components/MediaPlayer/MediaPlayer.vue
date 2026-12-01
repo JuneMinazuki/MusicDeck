@@ -24,6 +24,7 @@ const emit = defineEmits<{
   "update:volume": [volume: number];
   "update:isRandom": [value: boolean];
   "update:repeatMode": [mode: RepeatMode];
+  openSettings: [];
 }>();
 
 function onSeekInput(event: Event) {
@@ -50,9 +51,31 @@ function cycleRepeat() {
     <!-- Current Track & Up Next -->
     <div class="space-y-6 mt-2">
       <div>
-        <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-          {{ track ? (isPlaying ? "Now Playing" : "Paused") : "Now Playing" }}
-        </span>
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            {{ track ? (isPlaying ? "Now Playing" : "Paused") : "Now Playing" }}
+          </span>
+          <button
+            type="button"
+            @click="emit('openSettings')"
+            title="Settings"
+            aria-label="Settings"
+            class="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition cursor-pointer"
+          >
+            <svg
+              class="w-4 h-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0-.33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+        </div>
         <h2
           class="text-base font-medium text-zinc-100 truncate mt-1.5"
           :title="track?.name ?? 'No track selected'"

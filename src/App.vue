@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import MediaPlayer from "./components/MediaPlayer/MediaPlayer.vue";
 import TrackList from "./components/TrackList/TrackList.vue";
+import SettingsModal from "./components/Setting/SettingsModal.vue";
 import { useAudioPlayer } from "./composables/useAudioPlayer";
 import { useQueueState } from "./composables/useQueueState";
 import { useTrackLibrary } from "./composables/useTrackLibrary";
@@ -109,6 +110,8 @@ consumePlayNextRef.value = consumePlayNextTrack;
 watch(isRandom, (enabled) => {
   applyRandomQueue(enabled, currentTrackId.value);
 });
+
+const settingsOpen = ref(false);
 </script>
 
 <template>
@@ -131,6 +134,7 @@ watch(isRandom, (enabled) => {
       @update:volume="volume = $event"
       @update:is-random="isRandom = $event"
       @update:repeat-mode="repeatMode = $event"
+      @open-settings="settingsOpen = true"
     />
 
     <TrackList
@@ -155,6 +159,11 @@ watch(isRandom, (enabled) => {
       @remove-from-queue="removeFromQueue"
       @reorder-queue="reorderQueue"
       @reset-queue="resetQueueToList"
+    />
+
+    <SettingsModal
+      :open="settingsOpen"
+      @close="settingsOpen = false"
     />
 
     <audio
