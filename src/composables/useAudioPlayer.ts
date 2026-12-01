@@ -1,5 +1,7 @@
 import { computed, nextTick, ref, watch, type Ref } from "vue";
 import type { RepeatMode, Track } from "../types";
+import { EQ_BANDS, usePlaybackSettings } from "./usePlaybackSettings";
+import { analyzeTrackAudio, getCachedTrackAnalysis } from "../utils/audioAnalysis";
 
 export function useAudioPlayer(
   tracks: Ref<Track[]>,
@@ -8,7 +10,9 @@ export function useAudioPlayer(
     getNextTrack?: () => Track | null;
     consumePlayNextTrack?: (trackId: string) => void;
   }
-){
+) {
+  const { settings } = usePlaybackSettings();
+
   const currentTrackId = ref<string | null>(null);
   const isPlaying = ref(false);
   const currentTime = ref(0);
@@ -17,6 +21,21 @@ export function useAudioPlayer(
   const isRandom = ref(false);
   const repeatMode = ref<RepeatMode>("off");
   const historyIds = ref<string[]>([]);
+
+  // Web Audio graph state
+  let audioCtx: AudioContext | null = null;
+  let sourceNode: MediaElementAudioSourceNode | null = null;
+  let connectedAudioEl: HTMLAudioElement | null = null;
+  let eqFilters: BiquadFilterNode[] = [];
+  let mainGainNode: GainNode | null = null;
+
+  // Crossfade state
+  let isCrossfading = false;
+  let crossfadeTriggeredForTrackId: string | null = null;
+  let outgoingAudioEl: HTMLAudioElement | null = null;
+  let outgoingSourceNode: MediaElementAudioSourceNode | null = null;
+  let outgoingGainNode: GainNode | null = null;
+  let outgoingCleanupTimer: number | null = null;
 
   const currentIndex = computed(() =>
     tracks.value.findIndex((t) => t.id === currentTrackId.value)
@@ -39,6 +58,81 @@ export function useAudioPlayer(
     if (isRandom.value) return tracks.value.length > 1;
     return currentIndex.value < tracks.value.length - 1;
   });
+
+  function ensureAudioGraph(audio: HTMLAudioElement) {
+    if (!audioCtx) {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+
+    if (connectedAudioEl !== audio) {
+      try {
+        sourceNode = audioCtx.createMediaElementSource(audio);
+        connectedAudioEl = audio;
+
+        eqFilters = EQ_BANDS.map((band) => {
+          const filter = audioCtx!.createBiquadFilter();
+          filter.type = band.type;
+          filter.frequency.value = band.frequency;
+          filter.Q.value = 1.0;
+          filter.gain.value = 0;
+          return filter;
+        });
+
+        mainGainNode = audioCtx.createGain();
+        mainGainNode.gain.value = computeTargetGain();
+
+        let prev: AudioNode = sourceNode;
+        for (const filter of eqFilters) {
+          prev.connect(filter);
+          prev = filter;
+        }
+        prev.connect(mainGainNode);
+        mainGainNode.connect(audioCtx.destination);
+
+        // Let GainNode control volume + normalization
+        audio.volume = 1;
+        applyEqSettings();
+      } catch {
+        // Fallback to native HTMLAudioElement volume if Web Audio fails
+        audio.volume = volume.value;
+      }
+    }
+  }
+
+  function applyEqSettings() {
+    if (!audioCtx || eqFilters.length === 0) return;
+    const now = audioCtx.currentTime;
+    eqFilters.forEach((filter, idx) => {
+      const gain = settings.value.eqEnabled ? (settings.value.eqBands[idx] ?? 0) : 0;
+      filter.gain.setTargetAtTime(gain, now, 0.02);
+    });
+  }
+
+  function computeTargetGain(trackId = currentTrackId.value): number {
+    let norm = 1;
+    if (settings.value.equalizeVolume && trackId) {
+      const analysis = getCachedTrackAnalysis(trackId);
+      if (analysis) {
+        norm = analysis.normalizationGain;
+      }
+    }
+    return Math.max(0, Math.min(2, volume.value * norm));
+  }
+
+  function applyGain(rampSeconds = 0.02) {
+    if (mainGainNode && audioCtx) {
+      const now = audioCtx.currentTime;
+      mainGainNode.gain.setTargetAtTime(computeTargetGain(), now, rampSeconds);
+    } else if (audioRef.value) {
+      audioRef.value.volume = volume.value;
+    }
+  }
 
   function pickRandomTrackId(): string | null {
     const list = tracks.value;
@@ -64,11 +158,49 @@ export function useAudioPlayer(
     return null;
   });
 
-  async function playCurrentTrack() {
+  async function runTrackAnalysis(track: Track) {
+    const analysis = await analyzeTrackAudio(track.id, track.url, audioCtx);
+    if (!analysis || currentTrackId.value !== track.id) return;
+
+    if (settings.value.equalizeVolume) {
+      applyGain();
+    }
+    if (
+      settings.value.skipEmptySections &&
+      audioRef.value &&
+      analysis.leadingSilenceEnd > 0.1 &&
+      audioRef.value.currentTime < analysis.leadingSilenceEnd
+    ) {
+      audioRef.value.currentTime = analysis.leadingSilenceEnd;
+      currentTime.value = analysis.leadingSilenceEnd;
+    }
+  }
+
+  async function playCurrentTrack(fadeInDuration = 0) {
     await nextTick();
     const audio = audioRef.value;
     if (!audio || !currentTrack.value) return;
-    audio.volume = volume.value;
+
+    ensureAudioGraph(audio);
+    crossfadeTriggeredForTrackId = null;
+
+    if (mainGainNode && audioCtx) {
+      const now = audioCtx.currentTime;
+      const target = computeTargetGain();
+      mainGainNode.gain.cancelScheduledValues(now);
+      if (fadeInDuration > 0) {
+        mainGainNode.gain.setValueAtTime(0.0001, now);
+        mainGainNode.gain.linearRampToValueAtTime(target, now + fadeInDuration);
+      } else {
+        mainGainNode.gain.setValueAtTime(target, now);
+      }
+    } else {
+      audio.volume = volume.value;
+    }
+
+    const track = currentTrack.value;
+    runTrackAnalysis(track);
+
     try {
       await audio.play();
       isPlaying.value = true;
@@ -77,7 +209,63 @@ export function useAudioPlayer(
     }
   }
 
+  function stopOutgoingCrossfade() {
+    if (outgoingCleanupTimer !== null) {
+      window.clearTimeout(outgoingCleanupTimer);
+      outgoingCleanupTimer = null;
+    }
+    if (outgoingAudioEl) {
+      outgoingAudioEl.pause();
+      outgoingAudioEl.src = "";
+    }
+    isCrossfading = false;
+  }
+
+  function triggerCrossfadeToNext() {
+    const outgoingTrack = currentTrack.value;
+    const audio = audioRef.value;
+    if (!outgoingTrack || !audio || !audioCtx || !mainGainNode) {
+      playNext(true);
+      return;
+    }
+
+    isCrossfading = true;
+    const fadeSec = Math.max(1, Math.min(12, settings.value.crossfadeDuration));
+    const outgoingTime = audio.currentTime;
+    const outgoingGain = computeTargetGain(outgoingTrack.id);
+
+    // Prepare outgoing audio element for smooth fade-out
+    stopOutgoingCrossfade();
+    isCrossfading = true;
+
+    if (!outgoingAudioEl) {
+      outgoingAudioEl = new Audio();
+      outgoingSourceNode = audioCtx.createMediaElementSource(outgoingAudioEl);
+      outgoingGainNode = audioCtx.createGain();
+      outgoingSourceNode.connect(outgoingGainNode);
+      outgoingGainNode.connect(audioCtx.destination);
+    }
+
+    outgoingAudioEl.src = outgoingTrack.url;
+    outgoingAudioEl.currentTime = outgoingTime;
+    if (outgoingGainNode) {
+      const now = audioCtx.currentTime;
+      outgoingGainNode.gain.cancelScheduledValues(now);
+      outgoingGainNode.gain.setValueAtTime(outgoingGain, now);
+      outgoingGainNode.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+    }
+    outgoingAudioEl.play().catch(() => {});
+
+    outgoingCleanupTimer = window.setTimeout(() => {
+      stopOutgoingCrossfade();
+    }, fadeSec * 1000 + 100);
+
+    // Advance primary deck and fade in
+    playNext(true, fadeSec);
+  }
+
   function selectTrack(id: string) {
+    stopOutgoingCrossfade();
     if (currentTrackId.value === id) {
       togglePlay();
       return;
@@ -103,6 +291,7 @@ export function useAudioPlayer(
   }
 
   function playPrev() {
+    stopOutgoingCrossfade();
     if (!hasPrev.value) return;
 
     if (isRandom.value && historyIds.value.length > 0) {
@@ -124,11 +313,20 @@ export function useAudioPlayer(
     playCurrentTrack();
   }
 
-  function playNext(fromEnded = false) {
+  function playNext(fromEnded = false, fadeInDuration = 0) {
+    if (fadeInDuration === 0) {
+      stopOutgoingCrossfade();
+    }
+
     if (fromEnded && repeatMode.value === "one" && currentTrack.value) {
       currentTime.value = 0;
       if (audioRef.value) audioRef.value.currentTime = 0;
-      playCurrentTrack();
+      playCurrentTrack(fadeInDuration);
+      return;
+    }
+
+    if (fromEnded && !settings.value.autoPlayNext) {
+      isPlaying.value = false;
       return;
     }
 
@@ -140,7 +338,7 @@ export function useAudioPlayer(
       currentTrackId.value = customNext.id;
       options?.consumePlayNextTrack?.(customNext.id);
       currentTime.value = 0;
-      playCurrentTrack();
+      playCurrentTrack(fadeInDuration);
       return;
     }
 
@@ -164,13 +362,14 @@ export function useAudioPlayer(
     }
 
     currentTime.value = 0;
-    playCurrentTrack();
+    playCurrentTrack(fadeInDuration);
   }
 
   function handleTrackRemoved(removedId: string, removedIndex: number) {
     historyIds.value = historyIds.value.filter((id) => id !== removedId);
     if (currentTrackId.value !== removedId) return;
 
+    stopOutgoingCrossfade();
     const wasPlaying = isPlaying.value;
     isPlaying.value = false;
     currentTime.value = 0;
@@ -195,8 +394,43 @@ export function useAudioPlayer(
   }
 
   function onTimeUpdate() {
-    if (audioRef.value) {
-      currentTime.value = audioRef.value.currentTime;
+    const audio = audioRef.value;
+    if (!audio) return;
+    currentTime.value = audio.currentTime;
+
+    const track = currentTrack.value;
+    if (!track || !isPlaying.value) return;
+
+    const analysis = getCachedTrackAnalysis(track.id);
+    const effectiveEnd =
+      settings.value.skipEmptySections && analysis
+        ? analysis.trailingSilenceStart
+        : duration.value;
+
+    // Crossfade check (auto-transitions only)
+    if (
+      settings.value.crossfadeEnabled &&
+      settings.value.autoPlayNext &&
+      !isCrossfading &&
+      crossfadeTriggeredForTrackId !== track.id &&
+      repeatMode.value !== "one" &&
+      (hasNext.value || Boolean(options?.getNextTrack?.())) &&
+      effectiveEnd > settings.value.crossfadeDuration + 0.5 &&
+      audio.currentTime >= effectiveEnd - settings.value.crossfadeDuration
+    ) {
+      crossfadeTriggeredForTrackId = track.id;
+      triggerCrossfadeToNext();
+      return;
+    }
+
+    // Trailing silence skip
+    if (
+      settings.value.skipEmptySections &&
+      analysis &&
+      analysis.trailingSilenceStart < duration.value - 0.1 &&
+      audio.currentTime >= analysis.trailingSilenceStart
+    ) {
+      playNext(true);
     }
   }
 
@@ -210,11 +444,24 @@ export function useAudioPlayer(
     playNext(true);
   }
 
-  watch(volume, (val) => {
-    if (audioRef.value) {
-      audioRef.value.volume = val;
-    }
+  watch(volume, () => {
+    applyGain();
   });
+
+  watch(
+    () => [settings.value.eqEnabled, settings.value.eqBands],
+    () => {
+      applyEqSettings();
+    },
+    { deep: true }
+  );
+
+  watch(
+    () => settings.value.equalizeVolume,
+    () => {
+      applyGain();
+    }
+  );
 
   return {
     currentTrackId,

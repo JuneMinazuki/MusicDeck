@@ -1,7 +1,19 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { RepeatMode, Track } from "../../types";
 import { formatTime } from "../../utils/audio";
+import { usePlaybackSettings } from "../../composables/usePlaybackSettings";
 import PlayerControls from "./PlayerControls.vue";
+
+const { settings, toggleTimeDisplayMode } = usePlaybackSettings();
+
+const formattedPrimaryTime = computed(() => {
+  if (settings.value.timeDisplayMode === "remaining" && props.duration > 0) {
+    const remaining = Math.max(0, props.duration - props.currentTime);
+    return `-${formatTime(remaining)}`;
+  }
+  return formatTime(props.currentTime);
+});
 
 const props = defineProps<{
   track: Track | null;
@@ -127,7 +139,18 @@ function cycleRepeat() {
           class="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed"
         />
         <div class="flex justify-between text-[11px] text-zinc-500 tabular-nums">
-          <span>{{ formatTime(currentTime) }}</span>
+          <button
+            type="button"
+            @click="toggleTimeDisplayMode"
+            :title="
+              settings.timeDisplayMode === 'remaining'
+                ? 'Showing time remaining (click to show elapsed)'
+                : 'Showing elapsed time (click to show remaining)'
+            "
+            class="hover:text-zinc-300 transition cursor-pointer tabular-nums"
+          >
+            {{ formattedPrimaryTime }}
+          </button>
           <span>{{ formatTime(duration) }}</span>
         </div>
       </div>
