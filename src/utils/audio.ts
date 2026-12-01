@@ -40,7 +40,17 @@ function getBaseName(targetPath: string): string {
 }
 
 export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudioInput[]> {
-  const collected: GroupedAudioInput[] = [];
+  const byPath = new Map<string, GroupedAudioInput>();
+
+  function record(item: GroupedAudioInput) {
+    const key = item.filePath.replace(/[/\\]+$/, "").toLowerCase();
+    const existing = byPath.get(key);
+    if (!existing) {
+      byPath.set(key, item);
+    } else if (!existing.dirPath && item.dirPath) {
+      byPath.set(key, item);
+    }
+  }
 
   async function walk(targetPath: string, rootDir?: { path: string; name: string }) {
     try {
@@ -55,7 +65,7 @@ export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudio
         if (entry.isDirectory) {
           await walk(fullPath, group);
         } else if (entry.isFile && isAudioPath(fullPath)) {
-          collected.push({
+          record({
             filePath: fullPath,
             dirPath: group.path,
             dirName: group.name,
@@ -65,7 +75,7 @@ export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudio
     } catch {
       // Not a directory or unreadable; treat as a direct file path if it is audio
       if (isAudioPath(targetPath)) {
-        collected.push({
+        record({
           filePath: targetPath,
           dirPath: rootDir?.path,
           dirName: rootDir?.name,
@@ -78,7 +88,7 @@ export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudio
     await walk(p);
   }
 
-  return collected;
+  return Array.from(byPath.values());
 }
 
 export async function collectAudioPaths(paths: string[]): Promise<string[]> {

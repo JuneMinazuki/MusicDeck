@@ -1,7 +1,15 @@
-import { computed, nextTick, ref, watch, type Ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from "vue";
 import type { RepeatMode, Track } from "../types";
 import { EQ_BANDS, usePlaybackSettings } from "./usePlaybackSettings";
 import { analyzeTrackAudio, getCachedTrackAnalysis } from "../utils/audioAnalysis";
+
+interface OutgoingCrossfadeDeck {
+  audio: HTMLAudioElement;
+  source: MediaElementAudioSourceNode;
+  gain: GainNode;
+  cleanupTimer: number | null;
+  disposed: boolean;
+}
 
 export function useAudioPlayer(
   tracks: Ref<Track[]>,
@@ -30,12 +38,8 @@ export function useAudioPlayer(
   let mainGainNode: GainNode | null = null;
 
   // Crossfade state
-  let isCrossfading = false;
+  const outgoingDecks = new Set<OutgoingCrossfadeDeck>();
   let crossfadeTriggeredForTrackId: string | null = null;
-  let outgoingAudioEl: HTMLAudioElement | null = null;
-  let outgoingSourceNode: MediaElementAudioSourceNode | null = null;
-  let outgoingGainNode: GainNode | null = null;
-  let outgoingCleanupTimer: number | null = null;
 
   const currentIndex = computed(() =>
     tracks.value.findIndex((t) => t.id === currentTrackId.value)
@@ -148,7 +152,7 @@ export function useAudioPlayer(
   const nextTrack = computed<Track | null>(() => {
     if (!currentTrack.value || tracks.value.length === 0) return null;
     if (repeatMode.value === "one") return currentTrack.value;
-    if (isRandom.value) return null; // Avoid re-rolling on every render
+    if (isRandom.value) return null;
     if (currentIndex.value < tracks.value.length - 1) {
       return tracks.value[currentIndex.value + 1];
     }
@@ -158,25 +162,54 @@ export function useAudioPlayer(
     return null;
   });
 
+  function applyLeadingSilenceIfNeeded(
+    audio: HTMLAudioElement,
+    trackId: string,
+    leadingSilenceEnd: number,
+    knownDuration: number
+  ) {
+    if (!settings.value.skipEmptySections) return;
+    if (currentTrackId.value !== trackId) return;
+    if (leadingSilenceEnd <= 0.1) return;
+
+    const maxAllowed = knownDuration > 0.3 ? knownDuration - 0.25 : leadingSilenceEnd;
+    const target = Math.min(leadingSilenceEnd, Math.max(0, maxAllowed));
+
+    if (audio.currentTime < target - 0.05) {
+      try {
+        audio.currentTime = target;
+        currentTime.value = target;
+      } catch {
+        // Ignore seek errors before media is ready
+      }
+    }
+  }
+
   async function runTrackAnalysis(track: Track) {
+    if (!settings.value.equalizeVolume && !settings.value.skipEmptySections) {
+      return;
+    }
+
     const analysis = await analyzeTrackAudio(track.id, track.url, audioCtx);
     if (!analysis || currentTrackId.value !== track.id) return;
 
     if (settings.value.equalizeVolume) {
       applyGain();
     }
-    if (
-      settings.value.skipEmptySections &&
-      audioRef.value &&
-      analysis.leadingSilenceEnd > 0.1 &&
-      audioRef.value.currentTime < analysis.leadingSilenceEnd
-    ) {
-      audioRef.value.currentTime = analysis.leadingSilenceEnd;
-      currentTime.value = analysis.leadingSilenceEnd;
+
+    if (settings.value.skipEmptySections && audioRef.value) {
+      const effectiveDuration =
+        duration.value > 0 ? duration.value : analysis.duration;
+      applyLeadingSilenceIfNeeded(
+        audioRef.value,
+        track.id,
+        analysis.leadingSilenceEnd,
+        effectiveDuration
+      );
     }
   }
 
-  async function playCurrentTrack(fadeInDuration = 0) {
+  async function playCurrentTrack(fadeInDuration = 0, startAtLeadingSilence = false) {
     await nextTick();
     const audio = audioRef.value;
     if (!audio || !currentTrack.value) return;
@@ -184,13 +217,23 @@ export function useAudioPlayer(
     ensureAudioGraph(audio);
     crossfadeTriggeredForTrackId = null;
 
+    const track = currentTrack.value;
+
+    if (startAtLeadingSilence && settings.value.skipEmptySections) {
+      const cached = getCachedTrackAnalysis(track.id);
+      if (cached && cached.leadingSilenceEnd > 0.1) {
+        const effDur = duration.value > 0 ? duration.value : cached.duration;
+        applyLeadingSilenceIfNeeded(audio, track.id, cached.leadingSilenceEnd, effDur);
+      }
+    }
+
     if (mainGainNode && audioCtx) {
       const now = audioCtx.currentTime;
-      const target = computeTargetGain();
+      const target = computeTargetGain(track.id);
       mainGainNode.gain.cancelScheduledValues(now);
       if (fadeInDuration > 0) {
         mainGainNode.gain.setValueAtTime(0.0001, now);
-        mainGainNode.gain.linearRampToValueAtTime(target, now + fadeInDuration);
+        mainGainNode.gain.linearRampToValueAtTime(Math.max(0.0001, target), now + fadeInDuration);
       } else {
         mainGainNode.gain.setValueAtTime(target, now);
       }
@@ -198,7 +241,6 @@ export function useAudioPlayer(
       audio.volume = volume.value;
     }
 
-    const track = currentTrack.value;
     runTrackAnalysis(track);
 
     try {
@@ -209,16 +251,33 @@ export function useAudioPlayer(
     }
   }
 
-  function stopOutgoingCrossfade() {
-    if (outgoingCleanupTimer !== null) {
-      window.clearTimeout(outgoingCleanupTimer);
-      outgoingCleanupTimer = null;
+  function disposeOutgoingDeck(deck: OutgoingCrossfadeDeck) {
+    if (deck.disposed) return;
+    deck.disposed = true;
+    if (deck.cleanupTimer !== null) {
+      window.clearTimeout(deck.cleanupTimer);
+      deck.cleanupTimer = null;
     }
-    if (outgoingAudioEl) {
-      outgoingAudioEl.pause();
-      outgoingAudioEl.src = "";
+    try {
+      deck.audio.pause();
+      deck.audio.removeAttribute("src");
+      deck.audio.load();
+    } catch {
+      // Ignore cleanup errors
     }
-    isCrossfading = false;
+    try {
+      deck.source.disconnect();
+      deck.gain.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+    outgoingDecks.delete(deck);
+  }
+
+  function stopOutgoingCrossfades() {
+    for (const deck of Array.from(outgoingDecks)) {
+      disposeOutgoingDeck(deck);
+    }
   }
 
   function triggerCrossfadeToNext() {
@@ -229,43 +288,74 @@ export function useAudioPlayer(
       return;
     }
 
-    isCrossfading = true;
     const fadeSec = Math.max(1, Math.min(12, settings.value.crossfadeDuration));
     const outgoingTime = audio.currentTime;
-    const outgoingGain = computeTargetGain(outgoingTrack.id);
+    const outgoingGain = Math.max(0.0001, computeTargetGain(outgoingTrack.id));
 
-    // Prepare outgoing audio element for smooth fade-out
-    stopOutgoingCrossfade();
-    isCrossfading = true;
+    const outAudio = new Audio();
+    outAudio.preload = "auto";
+    outAudio.volume = 1;
 
-    if (!outgoingAudioEl) {
-      outgoingAudioEl = new Audio();
-      outgoingSourceNode = audioCtx.createMediaElementSource(outgoingAudioEl);
-      outgoingGainNode = audioCtx.createGain();
-      outgoingSourceNode.connect(outgoingGainNode);
-      outgoingGainNode.connect(audioCtx.destination);
-    }
+    const outSource = audioCtx.createMediaElementSource(outAudio);
+    const outGain = audioCtx.createGain();
+    outSource.connect(outGain);
+    outGain.connect(audioCtx.destination);
 
-    outgoingAudioEl.src = outgoingTrack.url;
-    outgoingAudioEl.currentTime = outgoingTime;
-    if (outgoingGainNode) {
+    const deck: OutgoingCrossfadeDeck = {
+      audio: outAudio,
+      source: outSource,
+      gain: outGain,
+      cleanupTimer: null,
+      disposed: false,
+    };
+    outgoingDecks.add(deck);
+
+    const startFadeOut = () => {
+      if (deck.disposed || !audioCtx) return;
+      try {
+        if (outgoingTime > 0 && Number.isFinite(outgoingTime)) {
+          outAudio.currentTime = outgoingTime;
+        }
+      } catch {
+        // Ignore seek timing issues if near end
+      }
+
       const now = audioCtx.currentTime;
-      outgoingGainNode.gain.cancelScheduledValues(now);
-      outgoingGainNode.gain.setValueAtTime(outgoingGain, now);
-      outgoingGainNode.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
-    }
-    outgoingAudioEl.play().catch(() => {});
+      outGain.gain.cancelScheduledValues(now);
+      outGain.gain.setValueAtTime(outgoingGain, now);
+      outGain.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec);
 
-    outgoingCleanupTimer = window.setTimeout(() => {
-      stopOutgoingCrossfade();
-    }, fadeSec * 1000 + 100);
+      outAudio.play().catch(() => disposeOutgoingDeck(deck));
+
+      deck.cleanupTimer = window.setTimeout(() => {
+        disposeOutgoingDeck(deck);
+      }, fadeSec * 1000 + 250);
+    };
+
+    outAudio.src = outgoingTrack.url;
+    if (outAudio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      startFadeOut();
+    } else {
+      const onReady = () => {
+        outAudio.removeEventListener("canplay", onReady);
+        outAudio.removeEventListener("error", onError);
+        startFadeOut();
+      };
+      const onError = () => {
+        outAudio.removeEventListener("canplay", onReady);
+        outAudio.removeEventListener("error", onError);
+        disposeOutgoingDeck(deck);
+      };
+      outAudio.addEventListener("canplay", onReady, { once: true });
+      outAudio.addEventListener("error", onError, { once: true });
+    }
 
     // Advance primary deck and fade in
     playNext(true, fadeSec);
   }
 
   function selectTrack(id: string) {
-    stopOutgoingCrossfade();
+    stopOutgoingCrossfades();
     if (currentTrackId.value === id) {
       togglePlay();
       return;
@@ -276,7 +366,7 @@ export function useAudioPlayer(
     currentTrackId.value = id;
     options?.consumePlayNextTrack?.(id);
     currentTime.value = 0;
-    playCurrentTrack();
+    playCurrentTrack(0, true);
   }
 
   function togglePlay() {
@@ -291,7 +381,7 @@ export function useAudioPlayer(
   }
 
   function playPrev() {
-    stopOutgoingCrossfade();
+    stopOutgoingCrossfades();
     if (!hasPrev.value) return;
 
     if (isRandom.value && historyIds.value.length > 0) {
@@ -299,7 +389,7 @@ export function useAudioPlayer(
       if (prevId) {
         currentTrackId.value = prevId;
         currentTime.value = 0;
-        playCurrentTrack();
+        playCurrentTrack(0, true);
         return;
       }
     }
@@ -310,22 +400,23 @@ export function useAudioPlayer(
       currentTrackId.value = tracks.value[tracks.value.length - 1].id;
     }
     currentTime.value = 0;
-    playCurrentTrack();
+    playCurrentTrack(0, true);
   }
 
   function playNext(fromEnded = false, fadeInDuration = 0) {
     if (fadeInDuration === 0) {
-      stopOutgoingCrossfade();
+      stopOutgoingCrossfades();
     }
 
     if (fromEnded && repeatMode.value === "one" && currentTrack.value) {
       currentTime.value = 0;
       if (audioRef.value) audioRef.value.currentTime = 0;
-      playCurrentTrack(fadeInDuration);
+      playCurrentTrack(fadeInDuration, true);
       return;
     }
 
     if (fromEnded && !settings.value.autoPlayNext) {
+      stopOutgoingCrossfades();
       isPlaying.value = false;
       return;
     }
@@ -338,12 +429,15 @@ export function useAudioPlayer(
       currentTrackId.value = customNext.id;
       options?.consumePlayNextTrack?.(customNext.id);
       currentTime.value = 0;
-      playCurrentTrack(fadeInDuration);
+      playCurrentTrack(fadeInDuration, true);
       return;
     }
 
     if (!hasNext.value) {
-      if (fromEnded) isPlaying.value = false;
+      if (fromEnded) {
+        stopOutgoingCrossfades();
+        isPlaying.value = false;
+      }
       return;
     }
 
@@ -362,14 +456,14 @@ export function useAudioPlayer(
     }
 
     currentTime.value = 0;
-    playCurrentTrack(fadeInDuration);
+    playCurrentTrack(fadeInDuration, true);
   }
 
   function handleTrackRemoved(removedId: string, removedIndex: number) {
     historyIds.value = historyIds.value.filter((id) => id !== removedId);
     if (currentTrackId.value !== removedId) return;
 
-    stopOutgoingCrossfade();
+    stopOutgoingCrossfades();
     const wasPlaying = isPlaying.value;
     isPlaying.value = false;
     currentTime.value = 0;
@@ -381,7 +475,7 @@ export function useAudioPlayer(
       const nextIdx = Math.min(removedIndex, tracks.value.length - 1);
       currentTrackId.value = tracks.value[nextIdx].id;
       if (wasPlaying) {
-        playCurrentTrack();
+        playCurrentTrack(0, true);
       }
     }
   }
@@ -401,20 +495,30 @@ export function useAudioPlayer(
     const track = currentTrack.value;
     if (!track || !isPlaying.value) return;
 
-    const analysis = getCachedTrackAnalysis(track.id);
-    const effectiveEnd =
-      settings.value.skipEmptySections && analysis
-        ? analysis.trailingSilenceStart
-        : duration.value;
+    const analysis = settings.value.skipEmptySections
+      ? getCachedTrackAnalysis(track.id)
+      : null;
 
-    // Crossfade check (auto-transitions only)
-    if (
+    const trackDuration =
+      duration.value > 0 ? duration.value : (analysis?.duration ?? 0);
+
+    const effectiveEnd =
+      settings.value.skipEmptySections &&
+      analysis &&
+      analysis.trailingSilenceStart > 0 &&
+      analysis.trailingSilenceStart < trackDuration - 0.1
+        ? analysis.trailingSilenceStart
+        : trackDuration;
+
+    const canCrossfade =
       settings.value.crossfadeEnabled &&
       settings.value.autoPlayNext &&
-      !isCrossfading &&
       crossfadeTriggeredForTrackId !== track.id &&
       repeatMode.value !== "one" &&
-      (hasNext.value || Boolean(options?.getNextTrack?.())) &&
+      (hasNext.value || Boolean(options?.getNextTrack?.()));
+
+    if (
+      canCrossfade &&
       effectiveEnd > settings.value.crossfadeDuration + 0.5 &&
       audio.currentTime >= effectiveEnd - settings.value.crossfadeDuration
     ) {
@@ -427,7 +531,7 @@ export function useAudioPlayer(
     if (
       settings.value.skipEmptySections &&
       analysis &&
-      analysis.trailingSilenceStart < duration.value - 0.1 &&
+      analysis.trailingSilenceStart < trackDuration - 0.1 &&
       audio.currentTime >= analysis.trailingSilenceStart
     ) {
       playNext(true);
@@ -435,8 +539,21 @@ export function useAudioPlayer(
   }
 
   function onLoadedMetadata() {
-    if (audioRef.value && Number.isFinite(audioRef.value.duration)) {
-      duration.value = audioRef.value.duration;
+    const audio = audioRef.value;
+    if (!audio) return;
+    if (Number.isFinite(audio.duration)) {
+      duration.value = audio.duration;
+    }
+    if (settings.value.skipEmptySections && currentTrack.value) {
+      const cached = getCachedTrackAnalysis(currentTrack.value.id);
+      if (cached && cached.leadingSilenceEnd > 0.1) {
+        applyLeadingSilenceIfNeeded(
+          audio,
+          currentTrack.value.id,
+          cached.leadingSilenceEnd,
+          duration.value || cached.duration
+        );
+      }
     }
   }
 
@@ -460,8 +577,27 @@ export function useAudioPlayer(
     () => settings.value.equalizeVolume,
     () => {
       applyGain();
+      if (settings.value.equalizeVolume && currentTrack.value) {
+        runTrackAnalysis(currentTrack.value);
+      }
     }
   );
+
+  watch(
+    () => settings.value.skipEmptySections,
+    (enabled) => {
+      if (enabled && currentTrack.value) {
+        runTrackAnalysis(currentTrack.value);
+      }
+    }
+  );
+
+  onBeforeUnmount(() => {
+    stopOutgoingCrossfades();
+    if (audioCtx && audioCtx.state !== "closed") {
+      audioCtx.close().catch(() => {});
+    }
+  });
 
   return {
     currentTrackId,

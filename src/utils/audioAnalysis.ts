@@ -17,6 +17,21 @@ const MAX_GAIN_DB = 12;
 const analysisCache = new Map<string, TrackAudioAnalysis>();
 const pendingAnalyses = new Map<string, Promise<TrackAudioAnalysis | null>>();
 
+let sharedOfflineCtx: AudioContext | null = null;
+
+function getAnalysisAudioContext(audioContext?: AudioContext | null): AudioContext {
+  if (audioContext && audioContext.state !== "closed") {
+    return audioContext;
+  }
+  if (!sharedOfflineCtx || sharedOfflineCtx.state === "closed") {
+    const Ctx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    sharedOfflineCtx = new Ctx();
+  }
+  return sharedOfflineCtx;
+}
+
 function dbToLinear(db: number): number {
   return Math.pow(10, db / 20);
 }
@@ -46,65 +61,55 @@ export async function analyzeTrackAudio(
       if (!response.ok) return null;
       const arrayBuffer = await response.arrayBuffer();
 
-      const ctx =
-        audioContext ??
-        new (window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-      const shouldClose = !audioContext;
+      const ctx = getAnalysisAudioContext(audioContext);
+      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      const { numberOfChannels, length, sampleRate, duration } = audioBuffer;
+      if (length === 0 || sampleRate === 0) return null;
 
-      try {
-        const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-        const { numberOfChannels, length, sampleRate, duration } = audioBuffer;
-        if (length === 0 || sampleRate === 0) return null;
+      // Sample stride (~1000 samples/sec) for fast RMS and silence detection
+      const stride = Math.max(1, Math.floor(sampleRate / 1000));
+      let sumSquares = 0;
+      let sampleCount = 0;
 
-        // Sample stride for fast analysis (~1000 samples/sec)
-        const stride = Math.max(1, Math.floor(sampleRate / 1000));
-        let sumSquares = 0;
-        let sampleCount = 0;
+      let firstNonSilentIndex = length;
+      let lastNonSilentIndex = 0;
 
-        let firstNonSilentIndex = length;
-        let lastNonSilentIndex = 0;
+      for (let ch = 0; ch < numberOfChannels; ch++) {
+        const data = audioBuffer.getChannelData(ch);
 
-        for (let ch = 0; ch < numberOfChannels; ch++) {
-          const data = audioBuffer.getChannelData(ch);
+        for (let i = 0; i < length; i += stride) {
+          const sample = data[i];
+          const abs = Math.abs(sample);
+          sumSquares += sample * sample;
+          sampleCount++;
 
-          for (let i = 0; i < length; i += stride) {
-            const abs = Math.abs(data[i]);
-            sumSquares += data[i] * data[i];
-            sampleCount++;
-
-            if (abs > SILENCE_THRESHOLD_LINEAR) {
-              if (i < firstNonSilentIndex) firstNonSilentIndex = i;
-              if (i > lastNonSilentIndex) lastNonSilentIndex = i;
-            }
+          if (abs > SILENCE_THRESHOLD_LINEAR) {
+            if (i < firstNonSilentIndex) firstNonSilentIndex = i;
+            if (i > lastNonSilentIndex) lastNonSilentIndex = i;
           }
         }
-
-        const rms = sampleCount > 0 ? Math.sqrt(sumSquares / sampleCount) : 0;
-        const rmsDb = rms > 0 ? 20 * Math.log10(rms) : TARGET_DBFS;
-        const gainDb = clamp(TARGET_DBFS - rmsDb, MIN_GAIN_DB, MAX_GAIN_DB);
-        const normalizationGain = dbToLinear(gainDb);
-
-        const leadingSilenceEnd =
-          firstNonSilentIndex < length ? firstNonSilentIndex / sampleRate : 0;
-        const trailingSilenceStart =
-          lastNonSilentIndex > 0
-            ? Math.min(duration, (lastNonSilentIndex + stride) / sampleRate)
-            : duration;
-
-        const result: TrackAudioAnalysis = {
-          normalizationGain,
-          leadingSilenceEnd,
-          trailingSilenceStart,
-          duration,
-        };
-        analysisCache.set(trackId, result);
-        return result;
-      } finally {
-        if (shouldClose && ctx.state !== "closed") {
-          await ctx.close().catch(() => {});
-        }
       }
+
+      const rms = sampleCount > 0 ? Math.sqrt(sumSquares / sampleCount) : 0;
+      const rmsDb = rms > 0 ? 20 * Math.log10(rms) : TARGET_DBFS;
+      const gainDb = clamp(TARGET_DBFS - rmsDb, MIN_GAIN_DB, MAX_GAIN_DB);
+      const normalizationGain = dbToLinear(gainDb);
+
+      const leadingSilenceEnd =
+        firstNonSilentIndex < length ? firstNonSilentIndex / sampleRate : 0;
+      const trailingSilenceStart =
+        lastNonSilentIndex > 0
+          ? Math.min(duration, (lastNonSilentIndex + stride) / sampleRate)
+          : duration;
+
+      const result: TrackAudioAnalysis = {
+        normalizationGain,
+        leadingSilenceEnd,
+        trailingSilenceStart,
+        duration,
+      };
+      analysisCache.set(trackId, result);
+      return result;
     } catch {
       return null;
     } finally {

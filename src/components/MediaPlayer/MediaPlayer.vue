@@ -58,7 +58,7 @@ function cycleRepeat() {
 
 <template>
   <aside
-    class="w-80 shrink-0 border-r border-zinc-800 bg-zinc-900/50 p-6 flex flex-col justify-between select-none"
+    class="w-80 shrink-0 border-r border-zinc-800 bg-zinc-900/50 px-6 pb-6 pt-3 flex flex-col justify-between select-none"
   >
     <!-- Current Track & Up Next -->
     <div class="space-y-6 mt-2">

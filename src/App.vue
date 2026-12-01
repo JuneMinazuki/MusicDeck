@@ -169,6 +169,7 @@ const settingsOpen = ref(false);
     <audio
       ref="audioRef"
       :src="currentTrack?.url"
+      preload="auto"
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onLoadedMetadata"
       @ended="onEnded"
