@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import PlaybackSettings from "./PlaybackSettings.vue";
+import QueueSettings from "./QueueSettings.vue";
 
-type SettingCategoryId = "playback";
+type SettingCategoryId = "playback" | "queue";
 
 interface SettingCategory {
   id: SettingCategoryId;
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 
 const categories: SettingCategory[] = [
   { id: "playback", label: "Playback" },
+  { id: "queue", label: "Queue" },
 ];
 
 const activeCategory = ref<SettingCategoryId>("playback");
@@ -109,6 +111,7 @@ onUnmounted(() => {
           </div>
 
           <PlaybackSettings v-if="activeCategory === 'playback'" />
+          <QueueSettings v-else-if="activeCategory === 'queue'" />
         </div>
       </section>
     </div>

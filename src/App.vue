@@ -96,6 +96,7 @@ const {
   resetQueueToList,
   reorderQueue,
   applyRandomQueue,
+  ensureTrackInQueue,
 } = useQueueState(
   tracks,
   defaultOrderedTracks,
@@ -103,6 +104,11 @@ const {
   nextTrack,
   repeatMode
 );
+
+function handleSelectTrack(id: string) {
+  ensureTrackInQueue(id);
+  selectTrack(id);
+}
 
 getNextTrackRef.value = () => queueNextTrack.value;
 consumePlayNextRef.value = consumePlayNextTrack;
@@ -152,7 +158,7 @@ const settingsOpen = ref(false);
       @create-directory="createDirectory"
       @rename-directory="renameDirectory"
       @move-to-dir="moveTrackToDir"
-      @select="selectTrack"
+      @select="handleSelectTrack"
       @remove="removeTrack"
       @reorder="reorderTracks"
       @move-directory-to-slot="moveDirectoryToSlot"
