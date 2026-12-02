@@ -17,16 +17,10 @@ export const AUDIO_EXTENSIONS = [
 ] as const;
 
 const AUDIO_EXTENSION_SET = new Set<string>(AUDIO_EXTENSIONS);
-const AUDIO_EXTENSION_REGEX = new RegExp(`\\.(${AUDIO_EXTENSIONS.join("|")})$`, "i");
-
 export interface GroupedAudioInput {
   filePath: string;
   dirPath?: string;
   dirName?: string;
-}
-
-export function isAudioFile(file: File): boolean {
-  return file.type.startsWith("audio/") || AUDIO_EXTENSION_REGEX.test(file.name);
 }
 
 export function isAudioPath(filePath: string): boolean {
@@ -89,11 +83,6 @@ export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudio
   }
 
   return Array.from(byPath.values());
-}
-
-export async function collectAudioPaths(paths: string[]): Promise<string[]> {
-  const grouped = await collectGroupedAudio(paths);
-  return grouped.map((item) => item.filePath);
 }
 
 export function stripExtension(filename: string): string {

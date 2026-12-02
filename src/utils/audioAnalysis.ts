@@ -56,15 +56,30 @@ export async function analyzeTrackAudio(
       // Sample stride (~1000 samples/sec) for fast silence detection
       const stride = Math.max(1, Math.floor(sampleRate / 1000));
       let firstNonSilentIndex = length;
-      let lastNonSilentIndex = 0;
 
+      // Scan forward only until the earliest non-silent sample across channels
       for (let ch = 0; ch < numberOfChannels; ch++) {
         const data = audioBuffer.getChannelData(ch);
-
-        for (let i = 0; i < length; i += stride) {
+        for (let i = 0; i < firstNonSilentIndex; i += stride) {
           if (Math.abs(data[i]) > SILENCE_THRESHOLD_LINEAR) {
-            if (i < firstNonSilentIndex) firstNonSilentIndex = i;
-            if (i > lastNonSilentIndex) lastNonSilentIndex = i;
+            firstNonSilentIndex = i;
+            break;
+          }
+        }
+      }
+
+      let lastNonSilentIndex = 0;
+      if (firstNonSilentIndex < length) {
+        lastNonSilentIndex = firstNonSilentIndex;
+        const lastAlignedIndex = Math.floor((length - 1) / stride) * stride;
+        // Scan backward only until the latest non-silent sample across channels
+        for (let ch = 0; ch < numberOfChannels; ch++) {
+          const data = audioBuffer.getChannelData(ch);
+          for (let i = lastAlignedIndex; i > lastNonSilentIndex; i -= stride) {
+            if (Math.abs(data[i]) > SILENCE_THRESHOLD_LINEAR) {
+              lastNonSilentIndex = i;
+              break;
+            }
           }
         }
       }
