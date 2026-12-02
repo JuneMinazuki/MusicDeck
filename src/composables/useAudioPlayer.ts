@@ -96,6 +96,9 @@ export function useAudioPlayer(
     return null;
   });
 
+  const LEADING_SILENCE_PADDING_S = 0.2;
+  const TRAILING_SILENCE_PADDING_S = 0.2;
+
   function applyLeadingSilenceIfNeeded(
     audio: HTMLAudioElement,
     trackId: string,
@@ -105,10 +108,12 @@ export function useAudioPlayer(
     if (!settings.value.skipEmptySections) return;
     if (hasManualSeeked || isSeekingMedia) return;
     if (currentTrackId.value !== trackId) return;
-    if (leadingSilenceEnd <= 0.1) return;
 
-    const maxAllowed = knownDuration > 0.3 ? knownDuration - 0.25 : leadingSilenceEnd;
-    const target = Math.min(leadingSilenceEnd, Math.max(0, maxAllowed));
+    const paddedStart = leadingSilenceEnd - LEADING_SILENCE_PADDING_S;
+    if (paddedStart <= 0.1) return;
+
+    const maxAllowed = knownDuration > 0.3 ? knownDuration - 0.25 : paddedStart;
+    const target = Math.min(paddedStart, Math.max(0, maxAllowed));
 
     if (audio.currentTime < target - 0.05) {
       try {
@@ -489,12 +494,17 @@ export function useAudioPlayer(
     const trackDuration =
       duration.value > 0 ? duration.value : (analysis?.duration ?? 0);
 
+    const paddedTrailingEnd =
+      analysis && analysis.trailingSilenceStart > 0
+        ? Math.min(trackDuration, analysis.trailingSilenceStart + TRAILING_SILENCE_PADDING_S)
+        : trackDuration;
+
     const effectiveEnd =
       settings.value.skipEmptySections &&
       analysis &&
       analysis.trailingSilenceStart > 0 &&
-      analysis.trailingSilenceStart < trackDuration - 0.1
-        ? analysis.trailingSilenceStart
+      paddedTrailingEnd < trackDuration - 0.1
+        ? paddedTrailingEnd
         : trackDuration;
 
     const canCrossfade =
@@ -518,8 +528,8 @@ export function useAudioPlayer(
     if (
       settings.value.skipEmptySections &&
       analysis &&
-      analysis.trailingSilenceStart < trackDuration - 0.1 &&
-      audio.currentTime >= analysis.trailingSilenceStart
+      paddedTrailingEnd < trackDuration - 0.1 &&
+      audio.currentTime >= paddedTrailingEnd
     ) {
       playNext(true);
     }
