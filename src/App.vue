@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import MediaPlayer from "./components/MediaPlayer/MediaPlayer.vue";
 import TrackList from "./components/TrackList/TrackList.vue";
+import SettingsModal from "./components/Setting/SettingsModal.vue";
 import { useAudioPlayer } from "./composables/useAudioPlayer";
 import { useQueueState } from "./composables/useQueueState";
 import { useTrackLibrary } from "./composables/useTrackLibrary";
@@ -95,6 +96,7 @@ const {
   resetQueueToList,
   reorderQueue,
   applyRandomQueue,
+  ensureTrackInQueue,
 } = useQueueState(
   tracks,
   defaultOrderedTracks,
@@ -103,12 +105,19 @@ const {
   repeatMode
 );
 
+function handleSelectTrack(id: string) {
+  ensureTrackInQueue(id);
+  selectTrack(id);
+}
+
 getNextTrackRef.value = () => queueNextTrack.value;
 consumePlayNextRef.value = consumePlayNextTrack;
 
 watch(isRandom, (enabled) => {
   applyRandomQueue(enabled, currentTrackId.value);
 });
+
+const settingsOpen = ref(false);
 </script>
 
 <template>
@@ -131,6 +140,7 @@ watch(isRandom, (enabled) => {
       @update:volume="volume = $event"
       @update:is-random="isRandom = $event"
       @update:repeat-mode="repeatMode = $event"
+      @open-settings="settingsOpen = true"
     />
 
     <TrackList
@@ -148,7 +158,7 @@ watch(isRandom, (enabled) => {
       @create-directory="createDirectory"
       @rename-directory="renameDirectory"
       @move-to-dir="moveTrackToDir"
-      @select="selectTrack"
+      @select="handleSelectTrack"
       @remove="removeTrack"
       @reorder="reorderTracks"
       @move-directory-to-slot="moveDirectoryToSlot"
@@ -157,9 +167,15 @@ watch(isRandom, (enabled) => {
       @reset-queue="resetQueueToList"
     />
 
+    <SettingsModal
+      :open="settingsOpen"
+      @close="settingsOpen = false"
+    />
+
     <audio
       ref="audioRef"
       :src="currentTrack?.url"
+      preload="auto"
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onLoadedMetadata"
       @ended="onEnded"

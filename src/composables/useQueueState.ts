@@ -1,5 +1,6 @@
 import { computed, ref, watch, type Ref } from "vue";
 import type { Track, RepeatMode } from "../types";
+import { useQueueSettings } from "./useQueueSettings";
 
 export function mapTrackIds(tracks: Track[], ids: string[]): Track[] {
   const byId = new Map(tracks.map((t) => [t.id, t]));
@@ -13,7 +14,10 @@ export function useQueueState(
   fallbackNextTrack: Ref<Track | null>,
   repeatMode: Ref<RepeatMode>
 ) {
+  const { settings: queueSettings } = useQueueSettings();
+
   const customQueueIds = ref<string[] | null>(null);
+  const knownTrackIds = ref<Set<string>>(new Set(tracks.value.map((t) => t.id)));
 
   const isQueueCustomized = computed(() => customQueueIds.value !== null);
 
@@ -30,7 +34,6 @@ export function useQueueState(
 
   function enqueuePlayNext(trackId: string) {
     if (!tracks.value.some((t) => t.id === trackId)) return;
-    // Always append to the end of the Play Next queue
     playNextIds.value = [...playNextIds.value, trackId];
   }
 
@@ -82,16 +85,36 @@ export function useQueueState(
   watch(
     [tracks, defaultOrderedTracks],
     () => {
-      if (!customQueueIds.value) return;
-
       const validIds = new Set(tracks.value.map((t) => t.id));
-      const kept = customQueueIds.value.filter((id) => validIds.has(id));
-      const keptSet = new Set(kept);
-      const added = defaultOrderedTracks.value
+      const newlyImportedIds = defaultOrderedTracks.value
         .map((t) => t.id)
-        .filter((id) => !keptSet.has(id));
+        .filter((id) => !knownTrackIds.value.has(id));
 
-      customQueueIds.value = [...kept, ...added];
+      knownTrackIds.value = validIds;
+
+      const shouldAutoAdd = queueSettings.value.autoAddImportedToQueue;
+
+      if (customQueueIds.value === null) {
+        // If auto-add is OFF and new songs were imported, freeze the existing queue
+        // without the newly imported tracks so they stay out of the Queue tab.
+        if (!shouldAutoAdd && newlyImportedIds.length > 0) {
+          const newlyImportedSet = new Set(newlyImportedIds);
+          customQueueIds.value = defaultOrderedTracks.value
+            .map((t) => t.id)
+            .filter((id) => !newlyImportedSet.has(id));
+        }
+        return;
+      }
+
+      const kept = customQueueIds.value.filter((id) => validIds.has(id));
+
+      if (shouldAutoAdd && newlyImportedIds.length > 0) {
+        const keptSet = new Set(kept);
+        const toAppend = newlyImportedIds.filter((id) => !keptSet.has(id));
+        customQueueIds.value = [...kept, ...toAppend];
+      } else {
+        customQueueIds.value = kept;
+      }
     },
     { immediate: true }
   );
@@ -167,6 +190,14 @@ export function useQueueState(
     }
   }
 
+  function ensureTrackInQueue(trackId: string) {
+    if (!tracks.value.some((t) => t.id === trackId)) return;
+    if (customQueueIds.value === null) return;
+    if (!customQueueIds.value.includes(trackId)) {
+      customQueueIds.value = [...customQueueIds.value, trackId];
+    }
+  }
+
   return {
     customQueueIds,
     isQueueCustomized,
@@ -180,6 +211,7 @@ export function useQueueState(
     applyRandomQueue,
     enqueuePlayNext,
     removePlayNext,
-    consumePlayNextTrack
+    consumePlayNextTrack,
+    ensureTrackInQueue,
   };
 }

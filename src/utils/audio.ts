@@ -17,16 +17,10 @@ export const AUDIO_EXTENSIONS = [
 ] as const;
 
 const AUDIO_EXTENSION_SET = new Set<string>(AUDIO_EXTENSIONS);
-const AUDIO_EXTENSION_REGEX = new RegExp(`\\.(${AUDIO_EXTENSIONS.join("|")})$`, "i");
-
 export interface GroupedAudioInput {
   filePath: string;
   dirPath?: string;
   dirName?: string;
-}
-
-export function isAudioFile(file: File): boolean {
-  return file.type.startsWith("audio/") || AUDIO_EXTENSION_REGEX.test(file.name);
 }
 
 export function isAudioPath(filePath: string): boolean {
@@ -40,7 +34,17 @@ function getBaseName(targetPath: string): string {
 }
 
 export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudioInput[]> {
-  const collected: GroupedAudioInput[] = [];
+  const byPath = new Map<string, GroupedAudioInput>();
+
+  function record(item: GroupedAudioInput) {
+    const key = item.filePath.replace(/[/\\]+$/, "").toLowerCase();
+    const existing = byPath.get(key);
+    if (!existing) {
+      byPath.set(key, item);
+    } else if (!existing.dirPath && item.dirPath) {
+      byPath.set(key, item);
+    }
+  }
 
   async function walk(targetPath: string, rootDir?: { path: string; name: string }) {
     try {
@@ -55,7 +59,7 @@ export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudio
         if (entry.isDirectory) {
           await walk(fullPath, group);
         } else if (entry.isFile && isAudioPath(fullPath)) {
-          collected.push({
+          record({
             filePath: fullPath,
             dirPath: group.path,
             dirName: group.name,
@@ -65,7 +69,7 @@ export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudio
     } catch {
       // Not a directory or unreadable; treat as a direct file path if it is audio
       if (isAudioPath(targetPath)) {
-        collected.push({
+        record({
           filePath: targetPath,
           dirPath: rootDir?.path,
           dirName: rootDir?.name,
@@ -78,12 +82,7 @@ export async function collectGroupedAudio(paths: string[]): Promise<GroupedAudio
     await walk(p);
   }
 
-  return collected;
-}
-
-export async function collectAudioPaths(paths: string[]): Promise<string[]> {
-  const grouped = await collectGroupedAudio(paths);
-  return grouped.map((item) => item.filePath);
+  return Array.from(byPath.values());
 }
 
 export function stripExtension(filename: string): string {
