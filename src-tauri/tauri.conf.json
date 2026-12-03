@@ -37,6 +37,50 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "icons/mdeck.icns": "mdeck.icns",
+      "icons/mdeck.ico": "mdeck.ico"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["mdeck"],
+        "name": "MusicDeck Playlist",
+        "description": "MusicDeck Tracklist File",
+        "mimeType": "application/x-musicdeck",
+        "role": "Editor",
+        "exportedType": {
+          "identifier": "com.juneminazuki.musicdeck.mdeck",
+          "conformsTo": ["public.data"]
+        }
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    },
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/mime/packages/musicdeck.xml": "./linux/musicdeck.xml",
+          "/usr/share/icons/hicolor/32x32/mimetypes/application-x-musicdeck.png": "./icons/mdeck-32x32.png",
+          "/usr/share/icons/hicolor/128x128/mimetypes/application-x-musicdeck.png": "./icons/mdeck-128x128.png",
+          "/usr/share/icons/hicolor/256x256/mimetypes/application-x-musicdeck.png": "./icons/mdeck-256x256.png"
+        },
+        "postInstallScript": "./linux/update-mime.sh",
+        "postRemoveScript": "./linux/update-mime.sh"
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/mime/packages/musicdeck.xml": "./linux/musicdeck.xml",
+          "/usr/share/icons/hicolor/32x32/mimetypes/application-x-musicdeck.png": "./icons/mdeck-32x32.png",
+          "/usr/share/icons/hicolor/128x128/mimetypes/application-x-musicdeck.png": "./icons/mdeck-128x128.png",
+          "/usr/share/icons/hicolor/256x256/mimetypes/application-x-musicdeck.png": "./icons/mdeck-256x256.png"
+        },
+        "postInstallScript": "./linux/update-mime.sh",
+        "postRemoveScript": "./linux/update-mime.sh"
+      }
+    }
   }
 }

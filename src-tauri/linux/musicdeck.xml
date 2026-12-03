@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-musicdeck">
+    <comment>MusicDeck Tracklist File</comment>
+    <icon name="application-x-musicdeck"/>
+    <glob pattern="*.mdeck"/>
+  </mime-type>
+</mime-info>

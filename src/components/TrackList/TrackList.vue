@@ -46,6 +46,9 @@ const emit = defineEmits<{
   reorderQueue: [fromIndex: number, toIndex: number];
   resetQueue: [];
   playNext: [trackId: string];
+  importMdeck: [];
+  importMdeckFile: [filePath: string];
+  exportMdeck: [];
 }>();
 
 const activeTab = ref<"list" | "queue">("list");
@@ -179,14 +182,23 @@ function handleRowClick(id: string) {
 }
 
 async function handleIncomingPaths(rawPaths: string[]) {
-  isScanning.value = true;
-  try {
-    const grouped = await collectGroupedAudio(rawPaths);
-    if (grouped.length > 0) {
-      emit("addGrouped", grouped);
+  const mdeckPaths = rawPaths.filter((p) => p.toLowerCase().endsWith(".mdeck"));
+  const otherPaths = rawPaths.filter((p) => !p.toLowerCase().endsWith(".mdeck"));
+
+  if (otherPaths.length > 0) {
+    isScanning.value = true;
+    try {
+      const grouped = await collectGroupedAudio(otherPaths);
+      if (grouped.length > 0) {
+        emit("addGrouped", grouped);
+      }
+    } finally {
+      isScanning.value = false;
     }
-  } finally {
-    isScanning.value = false;
+  }
+
+  for (const mdeckPath of mdeckPaths) {
+    emit("importMdeckFile", mdeckPath);
   }
 }
 
@@ -194,7 +206,12 @@ async function openFilePicker() {
   menuOpen.value = false;
   const selected = await open({
     multiple: true,
-    filters: [{ name: "Audio", extensions: [...AUDIO_EXTENSIONS] }],
+    filters: [
+      {
+        name: "Audio & MusicDeck",
+        extensions: [...AUDIO_EXTENSIONS, "mdeck"],
+      },
+    ],
   });
   if (selected) {
     const paths = Array.isArray(selected) ? selected : [selected];
@@ -566,6 +583,14 @@ onUnmounted(() => {
       :target-dir="contextMenu.targetDir"
       @rename-directory="startRenameDirectory"
       @new-directory="startNewDirectory"
+      @import-mdeck="
+        closeContextMenu();
+        emit('importMdeck');
+      "
+      @export-mdeck="
+        closeContextMenu();
+        emit('exportMdeck');
+      "
     />
 
     <!-- Drag Overlay -->
