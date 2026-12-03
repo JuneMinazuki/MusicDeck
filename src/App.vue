@@ -1,12 +1,22 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import MediaPlayer from "./components/MediaPlayer/MediaPlayer.vue";
 import TrackList from "./components/TrackList/TrackList.vue";
 import SettingsModal from "./components/Setting/SettingsModal.vue";
+import ImportModeModal from "./components/TrackList/ImportModeModal.vue";
+import MissingFilesModal from "./components/TrackList/MissingFilesModal.vue";
 import { useAudioPlayer } from "./composables/useAudioPlayer";
+import { useMdeck } from "./composables/useMdeck";
 import { useQueueState } from "./composables/useQueueState";
 import { useTrackLibrary } from "./composables/useTrackLibrary";
-import type { Track } from "./types";
+import type {
+  ImportMdeckResult,
+  ImportedMdeckTrack,
+  MdeckImportMode,
+  Track,
+} from "./types";
 
 const {
   tracks,
@@ -19,6 +29,7 @@ const {
   addGroupedAudio,
   addPaths,
   removeTrackById,
+  loadMdeckData,
 } = useTrackLibrary((firstTrackId) => {
   if (!currentTrackId.value) {
     currentTrackId.value = firstTrackId;
@@ -118,6 +129,119 @@ watch(isRandom, (enabled) => {
 });
 
 const settingsOpen = ref(false);
+
+const { exportMdeckWithDialog, pickMdeckFile, importMdeckFile } = useMdeck();
+const isExporting = ref(false);
+
+const pendingImportResult = ref<ImportMdeckResult | null>(null);
+const pendingImportMode = ref<MdeckImportMode>("replace");
+const importModeModalOpen = ref(false);
+const missingFilesModalOpen = ref(false);
+
+const missingTracks = computed<ImportedMdeckTrack[]>(() =>
+  (pendingImportResult.value?.tracks ?? []).filter((t) => t.missing)
+);
+
+async function handleExportMdeckClick() {
+  if (isExporting.value || tracks.value.length === 0) return;
+  isExporting.value = true;
+  try {
+    await exportMdeckWithDialog(
+      tracks.value,
+      customDirectories.value,
+    );
+  } catch (err) {
+    console.error("Failed to export .mdeck:", err);
+  } finally {
+    isExporting.value = false;
+  }
+}
+
+async function startImportFromPath(filePath: string) {
+  try {
+    const result = await importMdeckFile(filePath);
+    pendingImportResult.value = result;
+
+    if (tracks.value.length > 0) {
+      importModeModalOpen.value = true;
+    } else {
+      pendingImportMode.value = "replace";
+      proceedAfterModeSelection();
+    }
+  } catch (err) {
+    console.error("Failed to import .mdeck:", err);
+  }
+}
+
+async function handleImportMdeckClick() {
+  const filePath = await pickMdeckFile();
+  if (filePath) {
+    await startImportFromPath(filePath);
+  }
+}
+
+function handleImportModeSelect(mode: MdeckImportMode) {
+  pendingImportMode.value = mode;
+  importModeModalOpen.value = false;
+  proceedAfterModeSelection();
+}
+
+function proceedAfterModeSelection() {
+  if (!pendingImportResult.value) return;
+  if (missingTracks.value.length > 0) {
+    missingFilesModalOpen.value = true;
+  } else {
+    finalizeImport();
+  }
+}
+
+function handleReselectMissing(trackId: string, newPath: string) {
+  if (!pendingImportResult.value) return;
+  const target = pendingImportResult.value.tracks.find((t) => t.id === trackId);
+  if (target) {
+    target.filePath = newPath;
+    target.missing = false;
+  }
+}
+
+function handleRemoveMissing(trackId: string) {
+  if (!pendingImportResult.value) return;
+  pendingImportResult.value.tracks = pendingImportResult.value.tracks.filter(
+    (t) => t.id !== trackId
+  );
+}
+
+function finalizeImport() {
+  if (!pendingImportResult.value) return;
+  loadMdeckData(pendingImportResult.value, pendingImportMode.value);
+  pendingImportResult.value = null;
+  missingFilesModalOpen.value = false;
+}
+
+function cancelImport() {
+  pendingImportResult.value = null;
+  importModeModalOpen.value = false;
+  missingFilesModalOpen.value = false;
+}
+
+let unlistenOpenMdeck: (() => void) | null = null;
+
+onMounted(async () => {
+  unlistenOpenMdeck = await listen<string>("open-mdeck-file", (event) => {
+    if (event.payload) {
+      startImportFromPath(event.payload);
+    }
+  });
+
+  const pendingPath = await invoke<string | null>("take_pending_mdeck");
+  if (pendingPath) {
+    await startImportFromPath(pendingPath);
+  }
+});
+
+onUnmounted(() => {
+  unlistenOpenMdeck?.();
+});
 </script>
 
 <template>
@@ -165,11 +289,29 @@ const settingsOpen = ref(false);
       @remove-from-queue="removeFromQueue"
       @reorder-queue="reorderQueue"
       @reset-queue="resetQueueToList"
+      @import-mdeck="handleImportMdeckClick"
+      @import-mdeck-file="startImportFromPath"
+      @export-mdeck="handleExportMdeckClick"
     />
 
     <SettingsModal
       :open="settingsOpen"
       @close="settingsOpen = false"
+    />
+
+    <ImportModeModal
+      :open="importModeModalOpen"
+      @close="cancelImport"
+      @select="handleImportModeSelect"
+    />
+
+    <MissingFilesModal
+      :open="missingFilesModalOpen"
+      :missing-tracks="missingTracks"
+      @close="cancelImport"
+      @reselect="handleReselectMissing"
+      @remove="handleRemoveMissing"
+      @confirm="finalizeImport"
     />
 
     <audio

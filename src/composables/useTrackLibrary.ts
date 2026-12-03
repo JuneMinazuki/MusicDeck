@@ -1,6 +1,11 @@
 import { onBeforeUnmount, ref } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import type { CustomDirectory, Track } from "../types";
+import type {
+  CustomDirectory,
+  ImportMdeckResult,
+  MdeckImportMode,
+  Track,
+} from "../types";
 import {
   collectGroupedAudio,
   isAudioPath,
@@ -238,6 +243,59 @@ export function useTrackLibrary(
     return { idx, removed };
   }
 
+  function loadMdeckData(data: ImportMdeckResult, mode: MdeckImportMode) {
+    if (mode === "replace") {
+      for (const track of tracks.value) {
+        if (track.url.startsWith("blob:")) {
+          URL.revokeObjectURL(track.url);
+        }
+      }
+      tracks.value = [];
+      customDirectories.value = [];
+    }
+
+    const baseOrder = mode === "merge" ? getNextOrder() : 0;
+
+    const existingDirPaths = new Set(customDirectories.value.map((d) => d.path));
+    for (const dir of data.directories) {
+      if (!existingDirPaths.has(dir.path)) {
+        customDirectories.value.push({
+          ...dir,
+          id: mode === "merge" ? crypto.randomUUID() : dir.id,
+          order:
+            typeof dir.order === "number" ? baseOrder + dir.order : getNextOrder(),
+        });
+        existingDirPaths.add(dir.path);
+      }
+    }
+
+    const validTracks = data.tracks.filter((t) => !t.missing);
+    const newTracks: Track[] = validTracks.map((t, idx) => {
+      const track: Track = {
+        id: mode === "merge" ? crypto.randomUUID() : t.id,
+        name: t.name,
+        url: convertFileSrc(t.filePath),
+        filePath: t.filePath,
+        duration: t.duration,
+        dirPath: t.dirPath,
+        dirName: t.dirName,
+        order:
+          typeof t.order === "number"
+            ? baseOrder + t.order
+            : baseOrder + idx,
+      };
+      if (!track.duration) {
+        loadTrackDuration(track);
+      }
+      return track;
+    });
+
+    if (newTracks.length > 0) {
+      tracks.value.push(...newTracks);
+      onFirstTracksAdded?.(newTracks[0].id);
+    }
+  }
+
   onBeforeUnmount(() => {
     for (const track of tracks.value) {
       if (track.url.startsWith("blob:")) {
@@ -257,5 +315,6 @@ export function useTrackLibrary(
     addGroupedAudio,
     addPaths,
     removeTrackById,
+    loadMdeckData,
   };
 }
