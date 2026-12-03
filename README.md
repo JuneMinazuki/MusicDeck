@@ -9,7 +9,7 @@
 [![Linux](https://img.shields.io/badge/-Linux_x64-darkslategray.svg?style=for-the-badge&logo=linux)](https://github.com/JuneMinazuki/MusicDeck/releases/latest/download/MusicDeck-Linux-x64.AppImage)
 
 > [!NOTE]
-> Looking for an older version? Browse all assets on the [Releases page](https://github.com/JuneMinazuki/MusicDeck/releases).
+> Looking for an older version or other executable bundles (`.deb` or `.rpm`)? Browse all assets on the [Releases page](https://github.com/JuneMinazuki/MusicDeck/releases).
 
 ## Features
 
