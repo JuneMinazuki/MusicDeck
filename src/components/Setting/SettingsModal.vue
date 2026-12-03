@@ -2,8 +2,9 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import PlaybackSettings from "./PlaybackSettings.vue";
 import QueueSettings from "./QueueSettings.vue";
+import ExportSettings from "./ExportSettings.vue";
 
-type SettingCategoryId = "playback" | "queue";
+type SettingCategoryId = "playback" | "queue" | "export";
 
 interface SettingCategory {
   id: SettingCategoryId;
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 const categories: SettingCategory[] = [
   { id: "playback", label: "Playback" },
   { id: "queue", label: "Queue" },
+  { id: "export", label: "Export" },
 ];
 
 const activeCategory = ref<SettingCategoryId>("playback");
@@ -112,6 +114,7 @@ onUnmounted(() => {
 
           <PlaybackSettings v-if="activeCategory === 'playback'" />
           <QueueSettings v-else-if="activeCategory === 'queue'" />
+          <ExportSettings v-else-if="activeCategory === 'export'" />
         </div>
       </section>
     </div>

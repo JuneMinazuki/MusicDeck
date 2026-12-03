@@ -8,6 +8,7 @@ import SettingsModal from "./components/Setting/SettingsModal.vue";
 import ImportModeModal from "./components/TrackList/ImportModeModal.vue";
 import MissingFilesModal from "./components/TrackList/MissingFilesModal.vue";
 import { useAudioPlayer } from "./composables/useAudioPlayer";
+import { useExportSettings } from "./composables/useExportSettings";
 import { useMdeck } from "./composables/useMdeck";
 import { useQueueState } from "./composables/useQueueState";
 import { useTrackLibrary } from "./composables/useTrackLibrary";
@@ -130,6 +131,7 @@ watch(isRandom, (enabled) => {
 
 const settingsOpen = ref(false);
 
+const { settings: exportSettings } = useExportSettings();
 const { exportMdeckWithDialog, pickMdeckFile, importMdeckFile } = useMdeck();
 const isExporting = ref(false);
 
@@ -149,6 +151,7 @@ async function handleExportMdeckClick() {
     await exportMdeckWithDialog(
       tracks.value,
       customDirectories.value,
+      exportSettings.value
     );
   } catch (err) {
     console.error("Failed to export .mdeck:", err);

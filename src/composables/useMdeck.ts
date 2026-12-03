@@ -27,7 +27,7 @@ export function useMdeck() {
     options: ExportMdeckOptions
   ): Promise<boolean> {
     const filePath = await save({
-      title: "Export Tracklist (.mdeck)",
+      title: "Export Playlist",
       defaultPath: "playlist.mdeck",
       filters: [{ name: "MusicDeck Playlist", extensions: ["mdeck"] }],
     });
