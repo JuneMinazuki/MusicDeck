@@ -3,11 +3,14 @@ import { computed, ref } from "vue";
 import { useQueueDragReorder } from "../../composables/useQueueDragReorder";
 import type { RepeatMode, Track } from "../../types";
 import QueueTrackRow from "./QueueTrackRow.vue";
+import QueueSummaryBar from "./QueueSummaryBar.vue";
 
 const props = defineProps<{
   tracks: Track[];
   playNextTracks: Track[];
   currentTrackId: string | null;
+  currentTime?: number;
+  activeDuration?: number;
   isPlaying: boolean;
   repeatMode?: RepeatMode;
 }>();
@@ -188,5 +191,13 @@ function handleRowClick(id: string) {
         </ul>
       </div>
     </template>
+
+    <QueueSummaryBar
+      :tracks="tracks"
+      :play-next-tracks="playNextTracks"
+      :current-track-id="currentTrackId"
+      :current-time="currentTime"
+      :active-duration="activeDuration"
+    />
   </div>
 </template>
