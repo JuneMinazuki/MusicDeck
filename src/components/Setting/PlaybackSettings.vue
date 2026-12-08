@@ -13,6 +13,13 @@ const { settings } = usePlaybackSettings();
       description="Automatically play the next track in the queue when the current track ends."
     />
 
+    <SettingToggleRow
+      v-model="settings.dontAutoStart"
+      title="Don't Auto-Start"
+      description="When switching tracks, load the audio without starting playback immediately."
+      bordered
+    />
+
     <!-- Crossfade -->
     <div class="space-y-3 pt-4 border-t border-zinc-800/70">
       <SettingToggleRow

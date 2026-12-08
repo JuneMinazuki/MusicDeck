@@ -6,6 +6,7 @@ export interface PlaybackSettings {
   crossfadeEnabled: boolean;
   crossfadeDuration: number;
   autoPlayNext: boolean;
+  dontAutoStart: boolean;
   timeDisplayMode: TimeDisplayMode;
   skipEmptySections: boolean;
 }
@@ -16,6 +17,7 @@ const DEFAULT_SETTINGS: PlaybackSettings = {
   crossfadeEnabled: false,
   crossfadeDuration: 4,
   autoPlayNext: true,
+  dontAutoStart: false,
   timeDisplayMode: "current",
   skipEmptySections: false,
 };
