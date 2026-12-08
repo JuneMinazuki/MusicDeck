@@ -159,10 +159,10 @@ export function useAudioPlayer(
     }, delayMs);
   }
 
-  async function playCurrentTrack(_fadeInDuration = 0, startAtLeadingSilence = false) {
+  async function prepareCurrentTrack(startAtLeadingSilence = false) {
     await nextTick();
     const audio = audioRef.value;
-    if (!audio || !currentTrack.value) return;
+    if (!audio || !currentTrack.value) return null;
 
     clearScheduledAnalysis();
     hasManualSeeked = false;
@@ -181,7 +181,14 @@ export function useAudioPlayer(
     }
 
     applyGain();
+    return { audio, track };
+  }
 
+  async function playCurrentTrack(_fadeInDuration = 0, startAtLeadingSilence = false) {
+    const prepared = await prepareCurrentTrack(startAtLeadingSilence);
+    if (!prepared) return;
+
+    const { audio, track } = prepared;
     try {
       await audio.play();
       isPlaying.value = true;
@@ -189,6 +196,16 @@ export function useAudioPlayer(
     } catch {
       isPlaying.value = false;
     }
+  }
+
+  async function startOrPrepareSwitchedTrack(fadeInDuration = 0) {
+    if (settings.value.dontAutoStart) {
+      audioRef.value?.pause();
+      isPlaying.value = false;
+      await prepareCurrentTrack(true);
+      return;
+    }
+    await playCurrentTrack(fadeInDuration, true);
   }
 
   function disposeOutgoingDeck(deck: OutgoingCrossfadeDeck) {
@@ -310,7 +327,7 @@ export function useAudioPlayer(
     currentTrackId.value = id;
     options?.consumePlayNextTrack?.(id);
     currentTime.value = 0;
-    playCurrentTrack(0, true);
+    startOrPrepareSwitchedTrack(0);
   }
 
   function togglePlay() {
@@ -333,7 +350,7 @@ export function useAudioPlayer(
       if (prevId) {
         currentTrackId.value = prevId;
         currentTime.value = 0;
-        playCurrentTrack(0, true);
+        startOrPrepareSwitchedTrack(0);
         return;
       }
     }
@@ -344,7 +361,7 @@ export function useAudioPlayer(
       currentTrackId.value = tracks.value[tracks.value.length - 1].id;
     }
     currentTime.value = 0;
-    playCurrentTrack(0, true);
+    startOrPrepareSwitchedTrack(0);
   }
 
   function playNext(fromEnded = false, fadeInDuration = 0) {
@@ -373,7 +390,11 @@ export function useAudioPlayer(
       currentTrackId.value = customNext.id;
       options?.consumePlayNextTrack?.(customNext.id);
       currentTime.value = 0;
-      playCurrentTrack(fadeInDuration, true);
+      if (fromEnded) {
+        playCurrentTrack(fadeInDuration, true);
+      } else {
+        startOrPrepareSwitchedTrack(fadeInDuration);
+      }
       return;
     }
 
@@ -400,7 +421,11 @@ export function useAudioPlayer(
     }
 
     currentTime.value = 0;
-    playCurrentTrack(fadeInDuration, true);
+    if (fromEnded) {
+      playCurrentTrack(fadeInDuration, true);
+    } else {
+      startOrPrepareSwitchedTrack(fadeInDuration);
+    }
   }
 
   function handleTrackRemoved(removedId: string, removedIndex: number) {
