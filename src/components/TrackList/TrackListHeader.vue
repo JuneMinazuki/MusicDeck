@@ -2,23 +2,18 @@
 import { ref } from "vue";
 
 defineProps<{
-  activeTab: "list" | "queue";
   isScanning: boolean;
   draggingDirPath: string | null;
   draggingTrackId: string | null;
   hoverDirPath: string | null;
   trackCount: number;
-  queueCount: number;
-  isQueueCustomized: boolean;
   menuOpen: boolean;
 }>();
 
 const emit = defineEmits<{
-  "update:activeTab": [tab: "list" | "queue"];
   "update:menuOpen": [value: boolean];
   addFiles: [];
   addFolder: [];
-  resetQueue: [];
 }>();
 
 const menuRef = ref<HTMLElement | null>(null);
@@ -30,55 +25,23 @@ defineExpose({
 
 <template>
   <header class="border-b border-zinc-800/80 shrink-0">
-    <div class="flex items-stretch border-b border-zinc-800/60">
-      <button
-        type="button"
-        @click="emit('update:activeTab', 'list')"
-        class="flex-1 py-3 text-xs font-medium text-center border-b-2 -mb-px transition cursor-pointer"
-        :class="
-          activeTab === 'list'
-            ? 'border-zinc-100 text-zinc-100 bg-zinc-900/40'
-            : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/20'
-        "
-      >
-        List
-      </button>
-      <button
-        type="button"
-        @click="emit('update:activeTab', 'queue')"
-        class="flex-1 py-3 text-xs font-medium text-center border-b-2 -mb-px transition cursor-pointer"
-        :class="
-          activeTab === 'queue'
-            ? 'border-zinc-100 text-zinc-100 bg-zinc-900/40'
-            : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/20'
-        "
-      >
-        Queue
-      </button>
-    </div>
-
-    <!-- Sub-bar Below Tabs -->
+    <!-- Sub-bar -->
     <div class="flex items-center justify-between min-h-[52px] px-6 py-3">
       <p class="text-xs text-zinc-500 tabular-nums">
-        <template v-if="activeTab === 'list'">
-          {{
-            isScanning
-              ? "Scanning for audio..."
-              : draggingDirPath
-              ? "Moving directory..."
-              : draggingTrackId
-              ? hoverDirPath
-                ? "Drop into directory..."
-                : "Reordering tracks..."
-              : `${trackCount} ${trackCount === 1 ? "audio file" : "audio files"}`
-          }}
-        </template>
-        <template v-else>
-          {{ `${queueCount} ${queueCount === 1 ? "audio file" : "audio files"} in queue` }}
-        </template>
+        {{
+          isScanning
+            ? "Scanning for audio..."
+            : draggingDirPath
+            ? "Moving directory..."
+            : draggingTrackId
+            ? hoverDirPath
+              ? "Drop into directory..."
+              : "Reordering tracks..."
+            : `${trackCount} ${trackCount === 1 ? "audio file" : "audio files"}`
+        }}
       </p>
 
-      <div v-if="activeTab === 'list'" ref="menuRef" class="relative">
+      <div ref="menuRef" class="relative">
         <button
           type="button"
           :disabled="isScanning"
@@ -158,15 +121,6 @@ defineExpose({
           </button>
         </div>
       </div>
-
-      <button
-        v-else-if="isQueueCustomized"
-        type="button"
-        @click="emit('resetQueue')"
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition cursor-pointer"
-      >
-        Sync to list
-      </button>
     </div>
   </header>
 </template>

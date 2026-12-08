@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import MediaPlayer from "./components/MediaPlayer/MediaPlayer.vue";
-import TrackList from "./components/TrackList/TrackList.vue";
+import TabContainer from "./components/TabContainer/TabContainer.vue";
 import SettingsModal from "./components/Setting/SettingsModal.vue";
 import ImportModeModal from "./components/TrackList/ImportModeModal.vue";
 import MissingFilesModal from "./components/TrackList/MissingFilesModal.vue";
@@ -270,7 +270,7 @@ onUnmounted(() => {
       @open-settings="settingsOpen = true"
     />
 
-    <TrackList
+    <TabContainer
       :tracks="tracks"
       :custom-directories="customDirectories"
       :queue-tracks="queueTracks"
