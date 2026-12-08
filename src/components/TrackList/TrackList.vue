@@ -8,7 +8,7 @@ import TrackRow from "./TrackRow.vue";
 import QueueTab from "../QueueTab/QueueTab.vue";
 import { useTrackListDragDrop } from "../../composables/useTrackListDragDrop.ts";
 import { useTrackListEntries } from "../../composables/useTrackListEntries.ts";
-import type { CustomDirectory, Track } from "../../types.ts";
+import type { CustomDirectory, RepeatMode, Track } from "../../types.ts";
 import type { TargetDirectory } from "../../types/trackList.ts";
 import {
   AUDIO_EXTENSIONS,
@@ -23,7 +23,10 @@ const props = defineProps<{
   playNextTracks: Track[];
   isQueueCustomized: boolean;
   currentTrackId: string | null;
+  currentTime?: number;
+  duration?: number;
   isPlaying: boolean;
+  repeatMode?: RepeatMode;
 }>();
 
 const emit = defineEmits<{
@@ -568,7 +571,10 @@ onUnmounted(() => {
       :tracks="queueTracks"
       :play-next-tracks="playNextTracks"
       :current-track-id="currentTrackId"
+      :current-time="currentTime"
+      :active-duration="duration"
       :is-playing="isPlaying"
+      :repeat-mode="repeatMode"
       @select="emit('select', $event)"
       @remove="emit('removeFromQueue', $event)"
       @remove-play-next="emit('removePlayNext', $event)"
