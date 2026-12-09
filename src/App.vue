@@ -24,6 +24,7 @@ const {
   customDirectories,
   createDirectory,
   renameDirectory,
+  deleteDirectory,
   moveTrackToDir,
   reorderTracks,
   moveDirectoryToSlot,
@@ -286,6 +287,7 @@ onUnmounted(() => {
       @add-grouped="addGroupedAudio"
       @create-directory="createDirectory"
       @rename-directory="renameDirectory"
+      @delete-directory="deleteDirectory"
       @move-to-dir="moveTrackToDir"
       @select="handleSelectTrack"
       @remove="removeTrack"

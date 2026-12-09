@@ -30,6 +30,7 @@ const emit = defineEmits<{
   addGrouped: [items: GroupedAudioInput[]];
   createDirectory: [name: string];
   renameDirectory: [dirPath: string, newName: string];
+  deleteDirectory: [dirPath: string];
   moveToDir: [trackId: string, dirPath?: string, dirName?: string];
   select: [id: string];
   remove: [id: string];
@@ -163,6 +164,15 @@ function confirmRenameDirectory() {
 function cancelRenameDirectory() {
   renamingDirPath.value = null;
   renameDirValue.value = "";
+}
+
+function handleDeleteDirectory(dir: TargetDirectory) {
+  closeContextMenu();
+  if (renamingDirPath.value === dir.dirPath) {
+    cancelRenameDirectory();
+  }
+  delete collapsedDirs.value[dir.dirPath];
+  emit("deleteDirectory", dir.dirPath);
 }
 
 function toggleDir(dirPath: string) {
@@ -558,6 +568,7 @@ onUnmounted(() => {
       :y="contextMenu.y"
       :target-dir="contextMenu.targetDir"
       @rename-directory="startRenameDirectory"
+      @delete-directory="handleDeleteDirectory"
       @new-directory="startNewDirectory"
       @import-mdeck="
         closeContextMenu();

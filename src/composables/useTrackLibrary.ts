@@ -106,6 +106,21 @@ export function useTrackLibrary(
     }
   }
 
+  function deleteDirectory(dirPath: string) {
+    if (!dirPath) return;
+
+    customDirectories.value = customDirectories.value.filter(
+      (d) => d.path !== dirPath
+    );
+
+    for (const track of tracks.value) {
+      if (track.dirPath === dirPath) {
+        track.dirPath = undefined;
+        track.dirName = undefined;
+      }
+    }
+  }
+
   function moveTrackToDir(trackId: string, dirPath?: string, dirName?: string) {
     const track = tracks.value.find((t) => t.id === trackId);
     if (!track) return;
@@ -309,6 +324,7 @@ export function useTrackLibrary(
     customDirectories,
     createDirectory,
     renameDirectory,
+    deleteDirectory,
     moveTrackToDir,
     reorderTracks,
     moveDirectoryToSlot,
