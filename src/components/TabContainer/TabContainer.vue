@@ -23,6 +23,7 @@ const emit = defineEmits<{
   addGrouped: [items: GroupedAudioInput[]];
   createDirectory: [name: string];
   renameDirectory: [dirPath: string, newName: string];
+  deleteDirectory: [dirPath: string];
   moveToDir: [trackId: string, dirPath?: string, dirName?: string];
   select: [id: string];
   remove: [id: string];
@@ -91,6 +92,7 @@ const activeTab = ref<"list" | "queue">("list");
       @rename-directory="
         (dirPath, newName) => emit('renameDirectory', dirPath, newName)
       "
+      @delete-directory="emit('deleteDirectory', $event)"
       @move-to-dir="
         (trackId, dirPath, dirName) =>
           emit('moveToDir', trackId, dirPath, dirName)
